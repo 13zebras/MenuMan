@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 @MainActor
-private final class FakeStore: SwitchStore {
+final class FakeStore: SwitchStore {
     var data: Data
     var problem: SwitchProblem?
     var writeProblem: SwitchProblem?
@@ -126,6 +126,17 @@ final class MenuBarSwitchesTests {
         launch().move(caffeine, to: .hidden)
         let switches = launch()
         try expectStored(fixture(caffeine: false))
+        #expect(switches.restore())
+        try expectStored(fixture())
+    }
+
+    /// Why MenuMan doesn't forget an app that it hid when the app's record is gone.
+    @Test
+    func `an app whose record disappears and comes back is still shown on quit`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        try store.changeOutside(PropertyListSerialization.data(fromPropertyList: [], format: .binary, options: 0))
+        store.changeOutside(fixture(caffeine: false))
         #expect(switches.restore())
         try expectStored(fixture())
     }

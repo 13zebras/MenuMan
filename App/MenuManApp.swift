@@ -26,17 +26,29 @@ struct MenuManApp: App {
     }
 
     #if DEBUG
+        @ViewBuilder
         private var appList: some View {
-            ForEach(delegate.switches.isAllowed.keys.sorted(), id: \.self) { bundleID in
-                if bundleID != Bundle.main.bundleIdentifier {
-                    Picker(bundleID, selection: Binding(
-                        get: { delegate.switches.group(of: bundleID) },
-                        set: { delegate.switches.move(bundleID, to: $0) },
-                    )) {
-                        Text("Visible").tag(MenuBarSwitches.Group.visible)
-                        Text("Hidden").tag(MenuBarSwitches.Group.hidden)
-                        Text("Always Hidden").tag(MenuBarSwitches.Group.alwaysHidden)
+            if !delegate.apps.hasAccessibility {
+                Text("No Accessibility access, so apps may be missing here.")
+            }
+            if delegate.apps.littleSnitchIsUnreadable {
+                Text("Little Snitch can't be read.")
+            }
+            ForEach(delegate.apps.all) { app in
+                Picker(selection: Binding(
+                    get: { app.group },
+                    set: { delegate.switches.move(app.id, to: $0) },
+                )) {
+                    Text("Visible").tag(MenuBarSwitches.Group.visible)
+                    Text("Hidden").tag(MenuBarSwitches.Group.hidden)
+                    Text("Always Hidden").tag(MenuBarSwitches.Group.alwaysHidden)
+                } label: {
+                    Label {
+                        Text(app.isNew ? "\(app.name) (new)" : app.name)
+                    } icon: {
+                        Image(nsImage: app.icon)
                     }
+                    .labelStyle(.titleAndIcon)
                 }
             }
         }
