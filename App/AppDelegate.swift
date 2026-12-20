@@ -1,6 +1,7 @@
 import AppKit
 import MenuManCore
 import Observation
+import ServiceManagement
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -14,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switches: switches, source: WorkspaceApps(), ownBundleID: Bundle.main.bundleIdentifier,
     )
     private(set) lazy var permissions = Permissions(switches: switches, apps: apps)
+    let preferences = Preferences(defaults: .standard)
+    let loginItem = LoginItem(service: SMAppService.mainApp, defaults: .standard)
+    private var menuBarItem: MenuBarItem?
     private var setupWindow: NSWindow?
     private var setupChecks: Task<Void, Never>?
     private var terminationSignal: any DispatchSourceSignal?
@@ -35,9 +39,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(checkPermissions), name: NSMenu.didBeginTrackingNotification, object: nil,
         )
+        showMenuBarItem()
         switches.applyLists()
         apps.refresh()
         openSetupForMissingPermissions()
+        loginItem.setUp()
+    }
+
+    private func showMenuBarItem() {
+        let item = MenuBarItem(menu: NSHostingMenu(rootView: MenuContent(delegate: self))) { [weak self] in
+            self?.openHiddenBar()
+        }
+        menuBarItem = item
+        Task {
+            // Without a permission, MenuMan doesn't work, so its mark goes before that of the new apps.
+            for await (icon, mark) in Observations({ [preferences, permissions, apps] in
+                let mark: MenuBarIcon.Mark? = !permissions.missing.isEmpty ? .missingPermission
+                    : apps.hasNewApps ? .newApps : nil
+                return (preferences.icon, mark)
+            }) {
+                item.show(icon, mark: mark)
+            }
+        }
+    }
+
+    /// For a left click on MenuMan's icon. The bar itself comes with 13Z-1000.
+    func openHiddenBar() {
+        // No menu opens here, so nothing else would notice a permission that was taken away.
+        permissions.check()
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {

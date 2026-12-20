@@ -1,0 +1,51 @@
+import MenuManCore
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    @Bindable var preferences: Preferences
+    let loginItem: LoginItem
+
+    var body: some View {
+        Form {
+            Picker(selection: $preferences.icon) {
+                ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                    Label(icon.name, systemImage: icon.symbolName).tag(icon)
+                }
+            } label: {
+                Text("Icon style")
+                Text("Sets the icon that \(MenuManApp.name) shows in the menu bar.")
+            }
+            Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
+                Text("Start at login")
+                Text("Opens \(MenuManApp.name) when you log in to your Mac.")
+            }
+            if loginItem.needsApproval {
+                LabeledContent {
+                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                } label: {
+                    Label(
+                        "\(MenuManApp.name) is turned off in System Settings > General > Login Items & Extensions.",
+                        systemImage: "exclamationmark.triangle.fill",
+                    )
+                }
+            }
+            if let error = loginItem.error {
+                Label("Start at login didn't change: \(error)", systemImage: "exclamationmark.triangle.fill")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        // After a visit to System Settings, and each time this window opens.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            loginItem.refresh()
+        }
+    }
+
+    private func setStartAtLogin(_ isOn: Bool) {
+        loginItem.setOn(isOn)
+        // Only System Settings can turn it on then.
+        if isOn, loginItem.needsApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+}
