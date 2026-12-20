@@ -1,0 +1,11 @@
+# Experiment scripts
+
+Throwaway scripts from the hiding experiment (13Z-994). They are for reference, and are not part of the app. Run them only in a test VM: they change the real menu bar switches.
+
+| File | What it does |
+| --- | --- |
+| `Probe.swift`, `build-probe.sh` | The method that works: an app that flips a switch through `CFPreferences`. Needs the folder grant. |
+| `watch.py` | Times how fast the menu bar changes after a flip. |
+| `flip.py`, `flip.swift`, `flip2.swift` | Command-line attempts. They do not change the menu bar live. |
+| `add.py` | Adds a record for an app by writing the file directly. |
+| `Input.swift`, `build-input.sh`, `palettes.swift` | Input source tests. Opening Emoji & Symbols and Keyboard Viewer did not work. |
