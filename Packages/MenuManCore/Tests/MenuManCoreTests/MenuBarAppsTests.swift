@@ -7,7 +7,7 @@ private let untracked = "com.example.untracked"
 private let snitch = "at.obdev.littlesnitch"
 
 @MainActor
-private final class FakeSource: AppSource {
+final class FakeSource: AppSource {
     var hasAccessibility = true
     var running: [RunningApp] = [] {
         didSet { onChange?() }
