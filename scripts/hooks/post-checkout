@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Regenerates the Xcode project, since project.yml and the list of files differ between branches.
+# Git passes "1" as the third argument for branch checkouts and "0" for single-file checkouts.
+[[ "${3:-1}" == 1 ]] || exit 0
+"$(git rev-parse --show-toplevel)/scripts/dev.sh" generate ||
+    echo "warning: project generation failed; run ./scripts/dev.sh generate" >&2

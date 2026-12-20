@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Regenerates the Xcode project, since a merge can change project.yml and the list of files.
+"$(git rev-parse --show-toplevel)/scripts/dev.sh" generate ||
+    echo "warning: project generation failed; run ./scripts/dev.sh generate" >&2

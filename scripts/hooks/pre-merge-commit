@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Checks a merge into main, build included. Git skips this for a fast-forward, so merge with --no-ff.
+set -euo pipefail
+[[ $(git branch --show-current) == main ]] || exit 0
+"$(git rev-parse --show-toplevel)/scripts/dev.sh" check || {
+    echo "The merge isn't committed. Fix it and run git commit, or undo it with git merge --abort." >&2
+    exit 1
+}
