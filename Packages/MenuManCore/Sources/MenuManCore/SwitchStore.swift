@@ -3,6 +3,8 @@ import Foundation
 /// Where the switches are kept. Tests use one in memory.
 @MainActor
 public protocol SwitchStore {
+    /// Whether the folder grant is given. Never asks for it.
+    var hasAccess: Bool { get }
     func read() throws -> Data
     func write(_ data: Data) throws
     /// Calls `onChange` after each change, MenuMan's own included. Does nothing if it's already watching.
@@ -17,14 +19,19 @@ public final class ControlCenterStore: SwitchStore {
     /// The settings file's path without `.plist`.
     private let domain: CFString
     /// Kept, since an observation ends with the object that it observes.
-    private let observed: UserDefaults?
+    private var observed: UserDefaults?
     private var observation: NSKeyValueObservation?
 
     /// - Parameter folder: The folder that holds `group.com.apple.controlcenter.plist`.
     public init(folder: URL) {
         self.folder = folder
         domain = folder.appending(path: "group.com.apple.controlcenter").path as CFString
-        observed = UserDefaults(suiteName: domain as String)
+    }
+
+    /// Without the grant, macOS refuses to list the folder, and doesn't ask. Access to the settings file alone is not
+    /// enough.
+    public var hasAccess: Bool {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil
     }
 
     public func read() throws -> Data {
@@ -44,8 +51,8 @@ public final class ControlCenterStore: SwitchStore {
 
     /// Reports a change within milliseconds. macOS may write the file itself only seconds later.
     public func watch(onChange: @escaping @MainActor () -> Void) {
-        // Not before the grant is given, since macOS could ignore the observer for good.
-        guard observation == nil, (try? checkAccess()) != nil else { return }
+        guard (try? checkAccess()) != nil, observation == nil else { return }
+        observed = UserDefaults(suiteName: domain as String)
         observation = observed?.observe(\.trackedApplications) { [weak self] _, _ in
             Task { @MainActor in
                 // It may have stopped watching in the meantime.
@@ -56,13 +63,16 @@ public final class ControlCenterStore: SwitchStore {
 
     public func stopWatching() {
         observation = nil
+        observed = nil
     }
 
     /// CFPreferences reports success without the folder grant, while the menu bar ignores the change.
-    /// Access to the file alone is not enough either.
     private func checkAccess() throws {
-        guard (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil
-        else { throw SwitchProblem.noAccess }
+        guard hasAccess else {
+            // An observer from before the grant, or from before it was taken away, may never hear anything.
+            stopWatching()
+            throw SwitchProblem.noAccess
+        }
     }
 }
 

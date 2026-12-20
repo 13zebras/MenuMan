@@ -1,0 +1,93 @@
+import Foundation
+@testable import MenuManCore
+import Testing
+
+@MainActor
+final class PermissionsTests {
+    private let store = FakeStore(fixture())
+    private let source = FakeSource()
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
+    private let switches: MenuBarSwitches
+    private let apps: MenuBarApps
+    private let permissions: Permissions
+
+    init() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // A name would leave a file in ~/Library/Preferences, even after its removal.
+        let defaults = try #require(UserDefaults(suiteName: folder.appending(path: "defaults").path))
+        switches = MenuBarSwitches(store: store, defaults: defaults)
+        source.hasAccessibility = false
+        store.problem = .noAccess
+        apps = MenuBarApps(switches: switches, source: source, ownBundleID: nil, launchTime: .zero)
+        permissions = Permissions(switches: switches, apps: apps)
+        switches.applyLists()
+        apps.refresh()
+    }
+
+    isolated deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func check() async {
+        permissions.check()
+        await apps.reading?.value
+    }
+
+    @Test
+    func `on the first launch, both are missing`() async {
+        #expect(permissions.missing == [.accessibility, .controlCenterFolder])
+        await check()
+        #expect(permissions.missing == [.accessibility, .controlCenterFolder])
+    }
+
+    @Test(arguments: [Permission.accessibility, .controlCenterFolder])
+    func `each is put to use as soon as it is given, in any order`(first: Permission) async throws {
+        switches.move(caffeine, to: .hidden)
+        for permission in [first] + Permission.allCases.filter({ $0 != first }) {
+            #expect(switches.sorted == nil)
+            give(permission)
+            await check()
+            #expect(!permissions.missing.contains(permission))
+        }
+        #expect(permissions.missing.isEmpty)
+        #expect(try text(store.data) == text(fixture(caffeine: false)))
+        #expect(switches.sorted == [caffeine, timer])
+    }
+
+    @Test(arguments: Permission.allCases)
+    func `one that is taken away is missing, until it is given again`(lost: Permission) async {
+        Permission.allCases.forEach(give)
+        await check()
+        switch lost {
+        case .accessibility: source.hasAccessibility = false
+        case .controlCenterFolder: store.problem = .noAccess
+        }
+        await check()
+        #expect(permissions.missing == [lost])
+        give(lost)
+        await check()
+        #expect(permissions.missing.isEmpty)
+    }
+
+    @Test
+    func `a check without a change leaves the switches and the list alone`() async {
+        Permission.allCases.forEach(give)
+        await check()
+        store.stopWatching()
+        await check()
+        #expect(store.onChange == nil, "It would watch the store again")
+        store.problem = .unreadable
+        switches.applyLists()
+        store.stopWatching()
+        await check()
+        #expect(store.onChange == nil, "Settings that can't be read are not a missing permission")
+        #expect(permissions.missing.isEmpty)
+    }
+
+    private func give(_ permission: Permission) {
+        switch permission {
+        case .accessibility: source.hasAccessibility = true
+        case .controlCenterFolder: store.problem = nil
+        }
+    }
+}

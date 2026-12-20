@@ -31,7 +31,7 @@ public final class MenuBarApps {
     private var withIcons: Set<String> = []
 
     @ObservationIgnored private let switches: MenuBarSwitches
-    @ObservationIgnored private let source: any AppSource
+    @ObservationIgnored let source: any AppSource
     @ObservationIgnored private let ownBundleID: String?
     @ObservationIgnored private(set) var reading: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "apps")

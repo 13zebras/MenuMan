@@ -32,7 +32,16 @@ public final class WorkspaceApps: AppSource {
 
     public init() {}
 
-    public var hasAccessibility: Bool { AXIsProcessTrusted() }
+    public var hasAccessibility: Bool {
+        // macOS 27.3 can limit the access to some apps, and `AXIsProcessTrusted()` says yes to that too. "*" asks for
+        // all apps. These are the values of kAXTrustedCheckOptionTargetBundleIdentifier and
+        // kAXTrustedCheckTargetAllApplications, which the SDK of macOS 27.2 doesn't have.
+        if #available(macOS 27.3, *) {
+            AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionTargetBundleIdentifier": "*"] as CFDictionary)
+        } else {
+            AXIsProcessTrusted()
+        }
+    }
 
     public var running: [RunningApp] {
         NSWorkspace.shared.runningApplications.compactMap { app in

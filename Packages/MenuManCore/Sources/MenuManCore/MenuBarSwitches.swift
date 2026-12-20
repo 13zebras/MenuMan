@@ -44,7 +44,7 @@ public final class MenuBarSwitches {
         static let sorted = "sortedApps"
     }
 
-    @ObservationIgnored private let store: any SwitchStore
+    @ObservationIgnored let store: any SwitchStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "switches",

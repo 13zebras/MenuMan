@@ -11,7 +11,8 @@ final class FakeStore: SwitchStore {
     var writes = 0
     /// Runs once, between a write and the read that checks it.
     var afterWrite: (() -> Void)?
-    private var onChange: (() -> Void)?
+    private(set) var onChange: (() -> Void)?
+    var hasAccess: Bool { problem != .noAccess }
 
     init(_ data: Data) {
         self.data = data

@@ -9,6 +9,14 @@ struct MenuManApp: App {
         MenuBarExtra {
             if let problem = delegate.switches.problem {
                 Text(problem.localizedDescription)
+            }
+            if !delegate.apps.hasAccessibility {
+                Text("No Accessibility access, so apps may be missing.")
+            }
+            if !delegate.permissions.missing.isEmpty {
+                Button("Set Up Permissions…") { delegate.openSetup() }
+            }
+            if delegate.switches.problem != nil || !delegate.apps.hasAccessibility {
                 Divider()
             }
             #if DEBUG
@@ -28,9 +36,6 @@ struct MenuManApp: App {
     #if DEBUG
         @ViewBuilder
         private var appList: some View {
-            if !delegate.apps.hasAccessibility {
-                Text("No Accessibility access, so apps may be missing here.")
-            }
             if delegate.apps.littleSnitchIsUnreadable {
                 Text("Little Snitch can't be read.")
             }
