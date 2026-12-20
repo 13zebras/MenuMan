@@ -54,24 +54,18 @@ public final class MenuBarApps {
 
     /// Sorted by name.
     public var all: [MenuBarApp] {
-        let runningURLs = Dictionary(running.map { ($0.bundleID, $0.url) }) { first, _ in first }
-        let bundleIDs = Set(switches.isAllowed.keys)
-            .union(switches.hidden).union(switches.alwaysHidden)
-            .union(withIcons.filter { runningURLs[$0] != nil })
-        return bundleIDs.compactMap { bundleID -> MenuBarApp? in
-            // macOS keeps the switches of deleted apps for a while.
-            guard bundleID != ownBundleID, let url = runningURLs[bundleID] ?? source.url(of: bundleID)
-            else { return nil }
+        let runningURLs = runningURLs
+        return bundleIDs(runningURLs).compactMap { bundleID -> MenuBarApp? in
+            guard let url = url(of: bundleID, runningURLs) else { return nil }
             let name = FileManager.default.displayName(atPath: url.path)
-            let group = switches.group(of: bundleID)
             return MenuBarApp(
                 id: bundleID,
                 // Finder can be set to show the extension.
                 name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
                 url: url,
-                group: group,
+                group: switches.group(of: bundleID),
                 isRunning: runningURLs[bundleID] != nil,
-                isNew: group == .visible && switches.sorted?.contains(bundleID) == false,
+                isNew: isNew(bundleID),
             )
         }
         .sorted {
@@ -80,9 +74,30 @@ public final class MenuBarApps {
         }
     }
 
-    /// Whether MenuMan's icon shows its badge.
+    /// Whether MenuMan's icon shows its badge. Much cheaper than `all`: it looks up only the apps that aren't sorted.
     public var hasNewApps: Bool {
-        all.contains(where: \.isNew)
+        let runningURLs = runningURLs
+        return bundleIDs(runningURLs).contains { isNew($0) && url(of: $0, runningURLs) != nil }
+    }
+
+    private var runningURLs: [String: URL] {
+        Dictionary(running.map { ($0.bundleID, $0.url) }) { first, _ in first }
+    }
+
+    private func bundleIDs(_ runningURLs: [String: URL]) -> Set<String> {
+        Set(switches.isAllowed.keys)
+            .union(switches.hidden).union(switches.alwaysHidden)
+            .union(withIcons.filter { runningURLs[$0] != nil })
+            .filter { $0 != ownBundleID }
+    }
+
+    /// Nil for a deleted app. macOS keeps its switch for a while.
+    private func url(of bundleID: String, _ runningURLs: [String: URL]) -> URL? {
+        runningURLs[bundleID] ?? source.url(of: bundleID)
+    }
+
+    private func isNew(_ bundleID: String) -> Bool {
+        switches.sorted?.contains(bundleID) == false && switches.group(of: bundleID) == .visible
     }
 
     /// Reads the menu bar again. For launch, and after a permission is given: call `MenuBarSwitches.applyLists()`

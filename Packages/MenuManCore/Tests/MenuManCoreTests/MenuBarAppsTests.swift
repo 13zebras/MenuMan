@@ -114,6 +114,8 @@ final class MenuBarAppsTests {
         source.installed[untracked] = "/Applications/New.app"
         let (apps, _) = await launch()
         #expect(!apps.hasNewApps)
+        try store.changeOutside(tracked([caffeine, timer, own, "com.example.deleted"]))
+        #expect(!apps.hasNewApps, "Only an app that is in the list can be new")
         try store.changeOutside(tracked([caffeine, timer, untracked]))
         #expect(apps.all.filter(\.isNew).map(\.id) == [untracked])
 
