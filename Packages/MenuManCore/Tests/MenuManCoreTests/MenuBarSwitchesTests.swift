@@ -6,8 +6,11 @@ import Testing
 private final class FakeStore: SwitchStore {
     var data: Data
     var problem: SwitchProblem?
+    var writeProblem: SwitchProblem?
     var ignoresWrites = false
     var writes = 0
+    /// Runs once, between a write and the read that checks it.
+    var afterWrite: (() -> Void)?
     private var onChange: (() -> Void)?
 
     init(_ data: Data) {
@@ -20,11 +23,11 @@ private final class FakeStore: SwitchStore {
     }
 
     func write(_ data: Data) throws {
-        if let problem { throw problem }
+        if let problem = problem ?? writeProblem { throw problem }
         writes += 1
         if !ignoresWrites { self.data = data }
-        // The real one reports MenuMan's own changes too.
-        onChange?()
+        afterWrite?()
+        afterWrite = nil
     }
 
     func watch(onChange: @escaping @MainActor () -> Void) {
@@ -38,6 +41,11 @@ private final class FakeStore: SwitchStore {
     /// As System Settings, or another app, would.
     func changeOutside(_ data: Data) {
         self.data = data
+        reportChange()
+    }
+
+    /// The real one does this after each change, MenuMan's own included, once MenuMan is done with it.
+    func reportChange() {
         onChange?()
     }
 }
@@ -168,7 +176,8 @@ final class MenuBarSwitchesTests {
     func `the lists win after sleep`() throws {
         let switches = launch()
         switches.move(caffeine, to: .hidden)
-        store.data = fixture()
+        switches.pause()
+        store.changeOutside(fixture())
         switches.applyLists()
         try expectStored(fixture(caffeine: false))
     }
@@ -203,9 +212,90 @@ final class MenuBarSwitchesTests {
         let switches = launch()
         store.ignoresWrites = true
         switches.move(caffeine, to: .hidden)
+        store.reportChange()
         #expect(store.writes == 1)
         #expect(switches.problem == .writeFailed)
         #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test(arguments: [false, true])
+    func `an app that could not be hidden stays off if it is turned off elsewhere`(writeThrows: Bool) throws {
+        let switches = launch()
+        store.ignoresWrites = !writeThrows
+        store.writeProblem = writeThrows ? .writeFailed : nil
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.problem == .writeFailed)
+        store.ignoresWrites = false
+        store.writeProblem = nil
+        store.changeOutside(fixture(caffeine: false))
+        #expect(switches.restore())
+        try expectStored(fixture(caffeine: false))
+    }
+
+    @Test
+    func `moving to Visible leaves nothing to restore without access`() {
+        store.problem = .noAccess
+        let switches = launch()
+        switches.move(caffeine, to: .visible)
+        #expect(switches.restore())
+    }
+
+    @Test
+    func `moving an app without a record to Visible leaves nothing to restore`() {
+        let switches = launch()
+        switches.move("com.example.unknown", to: .visible)
+        store.problem = .noAccess
+        #expect(switches.restore())
+    }
+
+    @Test
+    func `moving to Visible shows an app that was off before`() throws {
+        store.data = fixture(caffeine: false)
+        launch().move(caffeine, to: .visible)
+        try expectStored(fixture())
+    }
+
+    @Test
+    func `an Always Hidden app turned on while another is hidden is turned off again`() throws {
+        let switches = launch()
+        switches.move(timer, to: .alwaysHidden)
+        store.afterWrite = { [store] in store.data = fixture(caffeine: false, timer: true) }
+        switches.move(caffeine, to: .hidden)
+        try expectStored(fixture(caffeine: false, timer: false))
+        #expect(switches.isAllowed == [caffeine: false, timer: false])
+        #expect(switches.restore())
+        try expectStored(fixture())
+    }
+
+    @Test
+    func `a Hidden app turned on while another is hidden becomes visible`() throws {
+        let switches = launch()
+        switches.move(timer, to: .hidden)
+        store.afterWrite = { [store] in store.data = fixture(caffeine: false, timer: true) }
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.hidden == [caffeine])
+        try expectStored(fixture(caffeine: false, timer: true))
+    }
+
+    @Test
+    func `a Hidden app turned on just before another is hidden becomes visible`() throws {
+        let switches = launch()
+        switches.move(timer, to: .hidden)
+        store.data = fixture()
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.hidden == [caffeine])
+        try expectStored(fixture(caffeine: false, timer: true))
+    }
+
+    @Test
+    func `an Always Hidden app turned on while MenuMan answers an outside change is turned off again`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .alwaysHidden)
+        switches.move(timer, to: .alwaysHidden)
+        store.afterWrite = { [store] in store.data = fixture(caffeine: false, timer: true) }
+        store.changeOutside(fixture(caffeine: true, timer: false))
+        store.reportChange()
+        try expectStored(fixture(caffeine: false, timer: false))
     }
 
     @Test

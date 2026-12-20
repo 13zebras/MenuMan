@@ -15,10 +15,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil,
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil,
+        )
         switches.applyLists()
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        // A second signal would open a second alert.
+        terminationSignal?.cancel()
         if !switches.restore() {
             let alert = NSAlert()
             alert.messageText = "Some hidden apps stay hidden after \(MenuManApp.name) quits"
@@ -30,6 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
         return .terminateNow
+    }
+
+    @objc private func willSleep() {
+        switches.pause()
     }
 
     @objc private func didWake() {

@@ -60,23 +60,39 @@ public final class MenuBarSwitches {
     /// Puts an app in a group, and turns its switch on or off at once. An app that macOS doesn't track yet is hidden
     /// when its first icon appears.
     public func move(_ bundleID: String, to group: Group) {
+        // An outside change may not be reported yet. The lists would undo it otherwise.
+        switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
         hidden.removeAll { $0 == bundleID }
         alwaysHidden.removeAll { $0 == bundleID }
         switch group {
-        // Also if it was off before MenuMan touched it: the user asks for it here.
-        case .visible: toTurnOn.insert(bundleID)
+        case .visible: break
         case .hidden: hidden.append(bundleID)
         case .alwaysHidden: alwaysHidden.append(bundleID)
         }
-        applyLists()
+        // Also if it was off before MenuMan touched it: the user asks for it here.
+        applyLists(turningOn: group == .visible ? [bundleID] : [])
     }
 
     /// Makes the switches match the lists, and starts to notice outside changes. For launch, after sleep, and after the
     /// folder grant is given.
     public func applyLists() {
+        applyLists(turningOn: [])
+    }
+
+    private func applyLists(turningOn bundleIDs: Set<String>) {
         store.watch { [weak self] in self?.switchesChanged() }
-        update { apps in turnOffListed(in: &apps) }
+        update { apps in
+            turnOn(bundleIDs, in: &apps)
+            turnOffListed(in: &apps)
+        }
+        // Something else may have changed a switch during the update.
+        if problem == nil { switchesChanged() }
+    }
+
+    /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
+    public func pause() {
+        store.stopWatching()
     }
 
     /// Turns on every switch that MenuMan turned off, and keeps the lists for the next launch. For quitting.
@@ -126,19 +142,30 @@ public final class MenuBarSwitches {
             change(&apps)
             isAllowed = before
             let wanted = apps.isAllowed
-            if wanted != before {
-                try store.write(apps.data())
-                isAllowed = try TrackedApps(data: store.read()).isAllowed
-                let changed = wanted.filter { before[$0.key] != $0.value }
-                guard changed.allSatisfy({ isAllowed[$0.key] == $0.value }) else { throw SwitchProblem.writeFailed }
-                log.notice("Switches changed: \(changed, privacy: .public)")
+            guard wanted != before else {
+                forgetTurnedOn(before)
+                problem = nil
+                return
             }
-            toTurnOn = toTurnOn.filter { isAllowed[$0] != true }
+            let saved = Result { try store.write(apps.data()) }
+            let now = try TrackedApps(data: store.read()).isAllowed
+            forgetTurnedOn(now)
+            let changed = wanted.filter { before[$0.key] != $0.value }
+            // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.
+            isAllowed = wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
+            try saved.get()
+            guard changed.allSatisfy({ now[$0.key] == $0.value }) else { throw SwitchProblem.writeFailed }
+            log.notice("Switches changed: \(changed, privacy: .public)")
             problem = nil
         } catch {
             let problem = error as? SwitchProblem ?? .writeFailed
             log.error("\(problem.localizedDescription, privacy: .public)")
             self.problem = problem
         }
+    }
+
+    /// Also after a failed write, so that MenuMan doesn't turn on an app later that it never turned off.
+    private func forgetTurnedOn(_ isAllowed: [String: Bool]) {
+        toTurnOn = toTurnOn.filter { isAllowed[$0] != true }
     }
 }
