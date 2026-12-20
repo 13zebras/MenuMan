@@ -30,9 +30,12 @@ final class MenuBarItem: NSObject {
     }
 
     @objc private func clicked() {
-        let event = NSApplication.shared.currentEvent
-        // VoiceOver's press has no event. Only the menu leads to Settings and Quit, and the hidden bar gets a shortcut.
-        if event?.type == .leftMouseUp, event?.modifierFlags.contains(.control) == false, pointerIsInMenuBar {
+        // During VoiceOver's press, `currentEvent` can be an old click, also one in MenuMan's windows.
+        // That press opens the menu: only the menu leads to Settings and Quit, and the hidden bar gets a shortcut.
+        if let event = NSApplication.shared.currentEvent, event.type == .leftMouseUp,
+           !event.modifierFlags.contains(.control),
+           ProcessInfo.processInfo.systemUptime - event.timestamp < 1, pointerIsInMenuBar
+        {
             onLeftClick()
             return
         }
@@ -46,8 +49,12 @@ final class MenuBarItem: NSObject {
     private var pointerIsInMenuBar: Bool {
         let pointer = NSEvent.mouseLocation
         return NSScreen.screens.contains { screen in
-            // 50 points is more than any menu bar, also with a notch.
-            let top = NSRect(x: screen.frame.minX, y: screen.frame.maxY - 50, width: screen.frame.width, height: 50)
+            let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+            // It is 0 for a menu bar that hides itself. 50 points is more than any menu bar, also with a notch.
+            let height = menuBar > 0 ? menuBar : 50
+            let top = NSRect(
+                x: screen.frame.minX, y: screen.frame.maxY - height, width: screen.frame.width, height: height,
+            )
             return NSMouseInRect(pointer, top, false)
         }
     }
