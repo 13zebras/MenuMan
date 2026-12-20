@@ -1,0 +1,45 @@
+import Foundation
+
+/// macOS's record of each app's "Allow in Menu Bar" switch, as stored under `trackedApplications`.
+///
+/// The records are a flat list: key, value, key, value. Everything MenuMan doesn't know stays as it is.
+struct TrackedApps {
+    private var records: [Any]
+
+    init(data: Data) throws {
+        guard let records = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any],
+              records.count.isMultiple(of: 2)
+        else { throw SwitchProblem.unreadable }
+        self.records = records
+        // macOS may have changed the layout if nothing in it makes sense.
+        guard records.isEmpty || !isAllowed.isEmpty else { throw SwitchProblem.unreadable }
+    }
+
+    /// Whether each app's switch is on, by bundle ID.
+    var isAllowed: [String: Bool] {
+        var result: [String: Bool] = [:]
+        for index in stride(from: 0, to: records.count, by: 2) {
+            guard let bundleID = bundleID(at: index),
+                  let isAllowed = (records[index + 1] as? [String: Any])?["isAllowed"] as? Bool
+            else { continue }
+            result[bundleID] = isAllowed
+        }
+        return result
+    }
+
+    mutating func setAllowed(_ isAllowed: Bool, for bundleID: String) {
+        for index in stride(from: 0, to: records.count, by: 2) where self.bundleID(at: index) == bundleID {
+            guard var value = records[index + 1] as? [String: Any], value["isAllowed"] is Bool else { continue }
+            value["isAllowed"] = isAllowed
+            records[index + 1] = value
+        }
+    }
+
+    func data() throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
+    }
+
+    private func bundleID(at index: Int) -> String? {
+        ((records[index] as? [String: Any])?["bundle"] as? [String: Any])?["_0"] as? String
+    }
+}

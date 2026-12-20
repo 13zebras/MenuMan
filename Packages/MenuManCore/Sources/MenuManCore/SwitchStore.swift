@@ -1,0 +1,72 @@
+import Foundation
+
+/// Where the switches are kept. Tests use one in memory.
+@MainActor
+public protocol SwitchStore {
+    func read() throws -> Data
+    func write(_ data: Data) throws
+    /// Calls `onChange` after each change, MenuMan's own included. Does nothing if it's already watching.
+    func watch(onChange: @escaping @MainActor () -> Void)
+    func stopWatching()
+}
+
+/// The settings that System Settings > Menu Bar changes.
+public final class ControlCenterStore: SwitchStore {
+    private static let key = "trackedApplications" as CFString
+    private let folder: URL
+    /// The settings file's path without `.plist`.
+    private let domain: CFString
+    /// Kept, since an observation ends with the object that it observes.
+    private let observed: UserDefaults?
+    private var observation: NSKeyValueObservation?
+
+    /// - Parameter folder: The folder that holds `group.com.apple.controlcenter.plist`.
+    public init(folder: URL) {
+        self.folder = folder
+        domain = folder.appending(path: "group.com.apple.controlcenter").path as CFString
+        observed = UserDefaults(suiteName: domain as String)
+    }
+
+    public func read() throws -> Data {
+        try checkAccess()
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        let value = CFPreferencesCopyValue(Self.key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        guard let data = value as? Data else { throw SwitchProblem.unreadable }
+        return data
+    }
+
+    public func write(_ data: Data) throws {
+        try checkAccess()
+        CFPreferencesSetValue(Self.key, data as CFData, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        else { throw SwitchProblem.writeFailed }
+    }
+
+    /// Reports a change within milliseconds. macOS may write the file itself only seconds later.
+    public func watch(onChange: @escaping @MainActor () -> Void) {
+        // Not before the grant is given, since macOS could ignore the observer for good.
+        guard observation == nil, (try? checkAccess()) != nil else { return }
+        observation = observed?.observe(\.trackedApplications) { [weak self] _, _ in
+            Task { @MainActor in
+                // It may have stopped watching in the meantime.
+                if self?.observation != nil { onChange() }
+            }
+        }
+    }
+
+    public func stopWatching() {
+        observation = nil
+    }
+
+    /// CFPreferences reports success without the folder grant, while the menu bar ignores the change.
+    /// Access to the file alone is not enough either.
+    private func checkAccess() throws {
+        guard (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil
+        else { throw SwitchProblem.noAccess }
+    }
+}
+
+private extension UserDefaults {
+    /// Named after the key, so that it can be observed.
+    @objc dynamic var trackedApplications: Data? { data(forKey: "trackedApplications") }
+}
