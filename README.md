@@ -31,4 +31,4 @@ You need Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen), [SwiftFor
 ./scripts/dev.sh install
 ```
 
-`install` builds the DEV app, signed, and puts it in `~/Applications`. Signing uses the author's team, so change it in `project.yml` to build your own.
+`install` builds the DEV app, signed, and puts it in `~/Applications`. To sign it, put your Apple team ID in `scripts/local.sh`, as `DEVELOPMENT_TEAM=<team ID>`.

@@ -30,8 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil,
         )
-        // macOS doesn't report a change of a permission. They change in System Settings. The user leaves it for another app,
-        // or opens MenuMan's menu, which doesn't activate MenuMan.
+        // macOS doesn't report a change of a permission. They change in System Settings. The user leaves it for another
+        // app, or opens MenuMan's menu, which doesn't activate MenuMan.
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(checkPermissions), name: NSWorkspace.didActivateApplicationNotification,
             object: nil,

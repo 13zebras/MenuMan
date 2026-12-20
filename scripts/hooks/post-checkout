@@ -3,9 +3,11 @@
 # Git passes "1" as the third argument for branch checkouts and "0" for single-file checkouts.
 [[ "${3:-1}" == 1 ]] || exit 0
 
-# AGENTS.md is not in git, so a new worktree gets a link to the main checkout's copy.
+# These are not in git, so a new worktree gets links to the main checkout's copies.
 main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-[[ -e AGENTS.md || ! -e "$main/AGENTS.md" ]] || ln -s "$main/AGENTS.md" AGENTS.md
+for file in AGENTS.md scripts/local.sh; do
+    [[ -e $file || ! -e $main/$file ]] || ln -s "$main/$file" "$file"
+done
 
 "$(git rev-parse --show-toplevel)/scripts/dev.sh" generate ||
     echo "warning: project generation failed; run ./scripts/dev.sh generate" >&2

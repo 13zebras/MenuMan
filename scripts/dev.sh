@@ -26,8 +26,10 @@ PROJECT=MenuMan.xcodeproj
 # `.noindex` keeps Spotlight from offering the copies built here alongside the installed apps.
 DERIVED_DATA=build/DerivedData.noindex
 DEV_APP="DEV MenuMan.app"
-# The Keychain profile with the notarization login. It belongs to the Apple account, not to one app.
-NOTARY_PROFILE=${NOTARY_PROFILE:-}
+# Private values, not in git: DEVELOPMENT_TEAM (Apple team ID), NOTARY_PROFILE (Keychain profile for notarytool),
+# VM_1 and VM_2 (user@address), and VM_KEY (SSH key for the VMs). Only signing, notarizing, and the VMs need them.
+[[ ! -r scripts/local.sh ]] || source scripts/local.sh
+export DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-} # for project.yml
 
 # An option, not a variable in front: a coding agent's sandbox lets out only commands that start with ./scripts/dev.sh.
 VM=1
@@ -51,7 +53,10 @@ fail() {
     echo "error: $*" >&2
     exit 1
 }
-vm() { $VM_SSH "$VM_HOST" "mkdir -p $VM_PROJECT && cd $VM_PROJECT || exit; $1"; }
+vm() {
+    [[ -n $VM_HOST ]] || fail "set VM_$VM and VM_KEY in scripts/local.sh"
+    $VM_SSH "$VM_HOST" "mkdir -p $VM_PROJECT && cd $VM_PROJECT || exit; $1"
+}
 
 # `vm_run` sets IN_VM. The VM gets a generated project, since it has no xcodegen.
 generate() { [[ -n ${IN_VM:-} ]] || xcodegen generate --quiet; }
@@ -164,6 +169,7 @@ case "${1:-}" in
         [[ ${2:-} != --full ]] || ./scripts/dev.sh --vm "$VM" vm-ui-test --all
         ;;
     release-build)
+        [[ ${2:-} != --notarize || -n ${NOTARY_PROFILE:-} ]] || fail "set NOTARY_PROFILE in scripts/local.sh"
         generate
         build -configuration Release -destination generic/platform=macOS -quiet build
         out=build/release.noindex

@@ -21,7 +21,8 @@ public final class MenuBarSwitches {
         didSet { defaults.set(alwaysHidden, forKey: Keys.alwaysHidden) }
     }
 
-    /// The apps that the user has put in a group, and those from before MenuMan's first complete list. Nil until that list.
+    /// The apps that the user has put in a group, and those from before MenuMan's first complete list. Nil until
+    /// that list.
     public private(set) var sorted: Set<String>? {
         didSet { defaults.set(sorted?.sorted(), forKey: Keys.sorted) }
     }
