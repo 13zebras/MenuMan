@@ -26,10 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil,
         )
-        // macOS doesn't report a change of a permission. They change in System Settings, and this comes when the user leaves
-        // it.
+        // macOS doesn't report a change of a permission. They change in System Settings. The user leaves it for another app,
+        // or opens MenuMan's menu, which doesn't activate MenuMan.
         NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(didSwitchApps), name: NSWorkspace.didActivateApplicationNotification, object: nil,
+            self, selector: #selector(checkPermissions), name: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(checkPermissions), name: NSMenu.didBeginTrackingNotification, object: nil,
         )
         switches.applyLists()
         apps.refresh()
@@ -61,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         apps.refresh()
     }
 
-    @objc private func didSwitchApps() {
+    @objc private func checkPermissions() {
         permissions.check()
     }
 

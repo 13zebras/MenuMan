@@ -2,9 +2,7 @@ import MenuManCore
 import SwiftUI
 
 /// Shows which permissions are missing, and how to give them. The steps for macOS 27.3 follow its screens. Those for
-/// 27.2
-/// follow the texts in its System Settings, which names things differently and can't limit Full Disk Access to a
-/// folder.
+/// 27.2 follow the texts in its System Settings, which can't limit Full Disk Access to a folder.
 struct SetupView: View {
     let permissions: Permissions
 

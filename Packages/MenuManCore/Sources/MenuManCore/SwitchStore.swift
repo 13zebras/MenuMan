@@ -51,9 +51,7 @@ public final class ControlCenterStore: SwitchStore {
 
     /// Reports a change within milliseconds. macOS may write the file itself only seconds later.
     public func watch(onChange: @escaping @MainActor () -> Void) {
-        // An observer from before the grant, or from before it was taken away, may never hear anything.
-        guard hasAccess else { return stopWatching() }
-        guard observation == nil else { return }
+        guard (try? checkAccess()) != nil, observation == nil else { return }
         observed = UserDefaults(suiteName: domain as String)
         observation = observed?.observe(\.trackedApplications) { [weak self] _, _ in
             Task { @MainActor in
@@ -70,7 +68,11 @@ public final class ControlCenterStore: SwitchStore {
 
     /// CFPreferences reports success without the folder grant, while the menu bar ignores the change.
     private func checkAccess() throws {
-        guard hasAccess else { throw SwitchProblem.noAccess }
+        guard hasAccess else {
+            // An observer from before the grant, or from before it was taken away, may never hear anything.
+            stopWatching()
+            throw SwitchProblem.noAccess
+        }
     }
 }
 

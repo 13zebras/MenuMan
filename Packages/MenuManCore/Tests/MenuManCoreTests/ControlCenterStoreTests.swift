@@ -44,6 +44,7 @@ final class ControlCenterStoreTests {
     @Test(.timeLimit(.minutes(1)))
     func `notices changes once it can open the folder, also after it was closed for a while`() async throws {
         try store.write(fixture())
+        defer { try? setFolderPermissions(0o700) }
         let (changes, continuation) = AsyncStream.makeStream(of: Void.self)
         for _ in 1 ... 2 {
             try setFolderPermissions(0)
@@ -55,6 +56,19 @@ final class ControlCenterStoreTests {
             try await expectNotice(in: changes)
             try store.write(fixture())
         }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `drops the old observer when a read finds the folder closed`() async throws {
+        try store.write(fixture())
+        store.watch {}
+        try setFolderPermissions(0)
+        defer { try? setFolderPermissions(0o700) }
+        #expect(throws: SwitchProblem.noAccess) { try store.read() }
+        try setFolderPermissions(0o700)
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self)
+        store.watch { continuation.yield() }
+        try await expectNotice(in: changes)
     }
 
     private func setFolderPermissions(_ permissions: Int) throws {
