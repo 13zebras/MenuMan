@@ -1,0 +1,179 @@
+import Foundation
+@testable import MenuManCore
+import Testing
+
+private let own = "com.13zebras.MenuMan.dev"
+private let untracked = "com.example.untracked"
+private let snitch = "at.obdev.littlesnitch"
+
+@MainActor
+private final class FakeSource: AppSource {
+    var hasAccessibility = true
+    var running: [RunningApp] = [] {
+        didSet { onChange?() }
+    }
+
+    var iconOwners: Set<String> = []
+    var installed: [String: String] = [
+        caffeine: "/Applications/Caffeine.app",
+        timer: "/Users/me/Applications/Alarm.app",
+    ]
+    private(set) var asked: [String] = []
+    private var onChange: (() -> Void)?
+
+    func watch(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+    }
+
+    func withIcons(_ apps: [RunningApp]) async -> Set<String> {
+        asked = apps.map(\.bundleID)
+        return iconOwners.intersection(asked)
+    }
+
+    func url(of bundleID: String) -> URL? {
+        installed[bundleID].map { URL(filePath: $0) }
+    }
+}
+
+private func app(_ bundleID: String) -> RunningApp {
+    RunningApp(bundleID: bundleID, processID: 1, url: URL(filePath: "/Running/\(bundleID).app"))
+}
+
+@MainActor
+final class MenuBarAppsTests {
+    private let store = FakeStore(fixture())
+    private let source = FakeSource()
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
+    private let defaults: UserDefaults
+
+    init() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // A name would leave a file in ~/Library/Preferences, even after its removal.
+        defaults = try #require(UserDefaults(suiteName: folder.appending(path: "defaults").path))
+    }
+
+    isolated deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func launch() async -> (MenuBarApps, MenuBarSwitches) {
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        let apps = MenuBarApps(switches: switches, source: source, ownBundleID: own, launchTime: .zero)
+        switches.applyLists()
+        apps.refresh()
+        await apps.reading?.value
+        return (apps, switches)
+    }
+
+    /// macOS's settings, with only these apps, all switched on.
+    private func tracked(_ bundleIDs: [String]) throws -> Data {
+        let records: [[String: Any]] = bundleIDs.flatMap { [["bundle": ["_0": $0]], ["isAllowed": true]] }
+        return try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
+    }
+
+    @Test
+    func `lists the tracked apps by name, with their groups`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(timer, to: .alwaysHidden)
+        // Without the extension, and not in the order of the bundle IDs.
+        #expect(apps.all.map(\.name) == ["Alarm", caffeine])
+        #expect(apps.all.map(\.group) == [.alwaysHidden, .visible])
+        #expect(apps.all.map(\.isRunning) == [false, true])
+    }
+
+    @Test
+    func `lists an app without a switch while its icon can be read, but not Apple's or MenuMan's own`() async {
+        source.running = [app(untracked), app(own), app("com.apple.TextInputMenuAgent"), app("com.example.iconless")]
+        source.iconOwners = [untracked, own, "com.apple.TextInputMenuAgent"]
+        let (apps, _) = await launch()
+        #expect(apps.all.map(\.id).sorted() == [timer, untracked, caffeine])
+        #expect(source.asked == [untracked, "com.example.iconless"])
+        source.running = []
+        #expect(apps.all.map(\.id).sorted() == [timer, caffeine])
+    }
+
+    @Test
+    func `leaves out MenuMan's own switch, and the switch of a deleted app`() async throws {
+        store.data = try tracked([caffeine, own, "com.example.deleted"])
+        source.running = [app(own)]
+        let (apps, _) = await launch()
+        #expect(apps.all.map(\.id) == [caffeine])
+    }
+
+    @Test
+    func `a hidden app whose switch is gone for now stays in the list`() async throws {
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        try store.changeOutside(tracked([timer]))
+        #expect(apps.all.map(\.id).sorted() == [timer, caffeine])
+    }
+
+    @Test
+    func `only an app that arrives after the first launch is new, until it is sorted`() async throws {
+        source.installed[untracked] = "/Applications/New.app"
+        let (apps, _) = await launch()
+        #expect(!apps.hasNewApps)
+        try store.changeOutside(tracked([caffeine, timer, untracked]))
+        #expect(apps.all.filter(\.isNew).map(\.id) == [untracked])
+
+        let (later, switches) = await launch()
+        #expect(later.hasNewApps, "Still new after a relaunch")
+        switches.move(untracked, to: .visible)
+        #expect(!later.hasNewApps)
+        #expect(await !launch().0.hasNewApps)
+    }
+
+    @Test
+    func `a new app stays sorted after it was hidden and turned on elsewhere`() async throws {
+        source.installed[untracked] = "/Applications/New.app"
+        let (apps, switches) = await launch()
+        try store.changeOutside(tracked([caffeine, timer, untracked]))
+        switches.move(untracked, to: .hidden)
+        #expect(!apps.hasNewApps)
+        try store.changeOutside(tracked([caffeine, timer, untracked]))
+        #expect(switches.group(of: untracked) == .visible)
+        #expect(!apps.hasNewApps)
+    }
+
+    @Test(arguments: [false, true])
+    func `nothing is new until both permissions are given`(accessibilityFirst: Bool) async {
+        source.running = [app(untracked)]
+        source.iconOwners = [untracked]
+        source.hasAccessibility = accessibilityFirst
+        store.problem = accessibilityFirst ? .noAccess : nil
+        let (apps, switches) = await launch()
+        #expect(apps.hasAccessibility == accessibilityFirst)
+        #expect(source.asked.isEmpty != accessibilityFirst)
+        #expect(switches.sorted == nil)
+
+        source.hasAccessibility = true
+        store.problem = nil
+        switches.applyLists()
+        apps.refresh()
+        await apps.reading?.value
+        #expect(apps.hasAccessibility)
+        #expect(switches.sorted == [caffeine, timer, untracked])
+        #expect(!apps.hasNewApps)
+    }
+
+    @Test
+    func `notices Little Snitch when none of its processes can be read`() async {
+        let (apps, _) = await launch()
+        #expect(!apps.littleSnitchIsUnreadable)
+        source.running = [app(snitch), app("\(snitch).agent")]
+        await apps.reading?.value
+        #expect(apps.littleSnitchIsUnreadable)
+
+        source.iconOwners = ["\(snitch).agent"]
+        apps.refresh()
+        await apps.reading?.value
+        #expect(!apps.littleSnitchIsUnreadable)
+
+        source.iconOwners = []
+        source.hasAccessibility = false
+        apps.refresh()
+        await apps.reading?.value
+        #expect(!apps.littleSnitchIsUnreadable, "Nothing can be read then")
+    }
+}

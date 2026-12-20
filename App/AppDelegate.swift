@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )),
         defaults: .standard,
     )
+    private(set) lazy var apps = MenuBarApps(
+        switches: switches, source: WorkspaceApps(), ownBundleID: Bundle.main.bundleIdentifier,
+    )
     private var terminationSignal: any DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -19,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil,
         )
         switches.applyLists()
+        apps.refresh()
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {

@@ -21,6 +21,11 @@ public final class MenuBarSwitches {
         didSet { defaults.set(alwaysHidden, forKey: Keys.alwaysHidden) }
     }
 
+    /// The apps that the user has put in a group, and those from before MenuMan's first complete list. Nil until that list.
+    public private(set) var sorted: Set<String>? {
+        didSet { defaults.set(sorted?.sorted(), forKey: Keys.sorted) }
+    }
+
     /// Why the switches don't match the lists, or nil if they do.
     public private(set) var problem: SwitchProblem?
 
@@ -36,6 +41,7 @@ public final class MenuBarSwitches {
         static let hidden = "hiddenApps"
         static let alwaysHidden = "alwaysHiddenApps"
         static let toTurnOn = "appsToTurnOn"
+        static let sorted = "sortedApps"
     }
 
     @ObservationIgnored private let store: any SwitchStore
@@ -50,6 +56,7 @@ public final class MenuBarSwitches {
         hidden = defaults.stringArray(forKey: Keys.hidden) ?? []
         alwaysHidden = defaults.stringArray(forKey: Keys.alwaysHidden) ?? []
         toTurnOn = Set(defaults.stringArray(forKey: Keys.toTurnOn) ?? [])
+        sorted = defaults.stringArray(forKey: Keys.sorted).map(Set.init)
     }
 
     public func group(of bundleID: String) -> Group {
@@ -60,6 +67,7 @@ public final class MenuBarSwitches {
     /// Puts an app in a group, and turns its switch on or off at once. An app that macOS doesn't track yet is hidden
     /// when its first icon appears.
     public func move(_ bundleID: String, to group: Group) {
+        sorted?.insert(bundleID)
         // An outside change may not be reported yet. The lists would undo it otherwise.
         switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
@@ -72,6 +80,11 @@ public final class MenuBarSwitches {
         }
         // Also if it was off before MenuMan touched it: the user asks for it here.
         applyLists(turningOn: group == .visible ? [bundleID] : [])
+    }
+
+    /// Takes these apps as sorted, so that only later ones are new. Does nothing after the first time.
+    func startSorting(with bundleIDs: [String]) {
+        if sorted == nil { sorted = Set(bundleIDs) }
     }
 
     /// Makes the switches match the lists, and starts to notice outside changes. For launch, after sleep, and after the

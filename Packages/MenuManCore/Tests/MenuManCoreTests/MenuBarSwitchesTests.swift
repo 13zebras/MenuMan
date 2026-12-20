@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 @MainActor
-private final class FakeStore: SwitchStore {
+final class FakeStore: SwitchStore {
     var data: Data
     var problem: SwitchProblem?
     var writeProblem: SwitchProblem?
