@@ -130,6 +130,17 @@ final class MenuBarSwitchesTests {
         try expectStored(fixture())
     }
 
+    /// Why MenuMan doesn't forget an app that it hid when the app's record is gone.
+    @Test
+    func `an app whose record disappears and comes back is still shown on quit`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        try store.changeOutside(PropertyListSerialization.data(fromPropertyList: [], format: .binary, options: 0))
+        store.changeOutside(fixture(caffeine: false))
+        #expect(switches.restore())
+        try expectStored(fixture())
+    }
+
     @Test
     func `an app turned off elsewhere after quitting stays off at the next quit`() throws {
         let first = launch()
