@@ -22,7 +22,7 @@ public final class LoginItem {
     /// Why the last change failed.
     public private(set) var error: String?
 
-    /// Saved once MenuMan has turned itself on, so that it never undoes a later choice.
+    /// Saved after the first change that worked, so that `setUp()` never undoes a later choice.
     private static let wasSetUpKey = "startAtLoginWasSetUp"
 
     @ObservationIgnored private let service: any LoginItemService
@@ -44,13 +44,11 @@ public final class LoginItem {
 
     /// On is the default, so this turns it on at MenuMan's first launch.
     public func setUp() {
-        guard !defaults.bool(forKey: Self.wasSetUpKey) else { return }
-        setOn(true)
-        if error == nil { defaults.set(true, forKey: Self.wasSetUpKey) }
+        if !defaults.bool(forKey: Self.wasSetUpKey) { setOn(true) }
     }
 
     public func setOn(_ isOn: Bool) {
-        error = nil
+        var failure: any Error?
         do {
             if isOn {
                 try service.register()
@@ -58,16 +56,26 @@ public final class LoginItem {
                 try service.unregister()
             }
         } catch {
-            log.error("Start at login didn't change to \(isOn): \(error.localizedDescription, privacy: .public)")
-            // macOS also refuses when the item is off in System Settings. `needsApproval` tells that.
-            if service.status != .requiresApproval { self.error = error.localizedDescription }
+            failure = error
         }
         refresh()
+        // macOS also throws when the item already is as asked, or is off in System Settings. `needsApproval` tells
+        // that.
+        if let failure, self.isOn != isOn, !needsApproval {
+            error = failure.localizedDescription
+            log.error("Start at login didn't change to \(isOn): \(failure.localizedDescription, privacy: .public)")
+        } else {
+            error = nil
+            defaults.set(true, forKey: Self.wasSetUpKey)
+        }
         log.notice("Start at login: \(self.isOn), needs approval: \(self.needsApproval)")
     }
 
     /// Reads the setting again. macOS doesn't report a change in System Settings.
     public func refresh() {
-        status = service.status
+        let current = service.status
+        guard current != status else { return }
+        status = current
+        error = nil
     }
 }

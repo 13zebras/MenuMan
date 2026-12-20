@@ -12,14 +12,20 @@ private final class FakeLoginItemService: LoginItemService {
     func register() throws {
         registrations += 1
         if let failure { throw failure }
-        // macOS refuses to turn on an item that is off in System Settings.
-        if status == .requiresApproval { throw CocoaError(.userCancelled) }
+        // As macOS does for an item that is already on, or that is off in System Settings.
+        if status == .enabled { throw serviceManagementError(kSMErrorAlreadyRegistered) }
+        if status == .requiresApproval { throw serviceManagementError(kSMErrorLaunchDeniedByUser) }
         status = .enabled
     }
 
     func unregister() throws {
         if let failure { throw failure }
+        if status == .notRegistered || status == .notFound { throw serviceManagementError(kSMErrorJobNotFound) }
         status = .notRegistered
+    }
+
+    private func serviceManagementError(_ code: Int) -> NSError {
+        NSError(domain: "SMAppServiceErrorDomain", code: code)
     }
 }
 
@@ -90,7 +96,38 @@ final class SettingsTests {
         #expect(item.error != nil)
         service.failure = nil
         #expect(launch().isOn)
+    }
+
+    @Test
+    func `start at login that is already on at the first launch is no error, and can be turned off for good`() {
+        service.status = .enabled
+        let item = launch()
+        #expect(item.isOn)
+        #expect(item.error == nil)
+        item.setOn(false)
+        #expect(!launch().isOn)
+    }
+
+    @Test
+    func `turning it off is kept, also when the first launch couldn't turn it on`() {
+        service.failure = CocoaError(.fileNoSuchFile)
+        let item = launch()
+        service.failure = nil
         item.setOn(true)
+        #expect(item.error == nil)
+        item.setOn(false)
+        #expect(item.error == nil)
+        #expect(!launch().isOn)
+    }
+
+    @Test
+    func `an old error goes away when the setting changes in System Settings`() {
+        service.failure = CocoaError(.fileNoSuchFile)
+        let item = launch()
+        item.refresh()
+        #expect(item.error != nil, "Nothing changed")
+        service.status = .enabled
+        item.refresh()
         #expect(item.error == nil)
     }
 }

@@ -7,7 +7,7 @@ final class MenuBarItem: NSObject {
     private let menu: NSMenu
     private let onLeftClick: () -> Void
 
-    /// - Parameter menu: Opens with a right click, or a Control-click.
+    /// - Parameter menu: Opens with a right click, a Control-click, the keyboard, or VoiceOver.
     init(menu: NSMenu, onLeftClick: @escaping () -> Void) {
         self.menu = menu
         self.onLeftClick = onLeftClick
@@ -31,7 +31,8 @@ final class MenuBarItem: NSObject {
 
     @objc private func clicked() {
         let event = NSApplication.shared.currentEvent
-        guard event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true else {
+        // VoiceOver's press has no event. Only the menu leads to Settings and Quit, and the hidden bar gets a shortcut.
+        if event?.type == .leftMouseUp, event?.modifierFlags.contains(.control) == false, pointerIsInMenuBar {
             onLeftClick()
             return
         }
@@ -39,5 +40,15 @@ final class MenuBarItem: NSObject {
         item.menu = menu
         item.button?.performClick(nil)
         item.menu = nil
+    }
+
+    /// macOS sends Space in the menu bar as a left click. Only the pointer's place tells them apart.
+    private var pointerIsInMenuBar: Bool {
+        let pointer = NSEvent.mouseLocation
+        return NSScreen.screens.contains { screen in
+            // 50 points is more than any menu bar, also with a notch.
+            let top = NSRect(x: screen.frame.minX, y: screen.frame.maxY - 50, width: screen.frame.width, height: 50)
+            return NSMouseInRect(pointer, top, false)
+        }
     }
 }

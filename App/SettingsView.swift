@@ -25,7 +25,7 @@ struct SettingsView: View {
                     Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
                 } label: {
                     Label(
-                        "\(MenuManApp.name) is turned off in System Settings > General > Login Items.",
+                        "\(MenuManApp.name) is turned off in System Settings > General > Login Items & Extensions.",
                         systemImage: "exclamationmark.triangle.fill",
                     )
                 }
