@@ -32,7 +32,7 @@ NOTARY_PROFILE=${NOTARY_PROFILE:-}
 # An option, not a variable in front: a coding agent's sandbox lets out only commands that start with ./scripts/dev.sh.
 VM=1
 if [[ ${1:-} == --vm ]]; then
-    VM=${2:-}
+    VM=${2:?usage: ./scripts/dev.sh --vm <1 or 2> <command>}
     shift 2
 fi
 case $VM in
@@ -158,10 +158,10 @@ case "${1:-}" in
         forget_built_apps
         ;;
     check)
-        "$0" lint
-        "$0" test
-        "$0" build
-        [[ ${2:-} != --full ]] || "$0" --vm "$VM" vm-ui-test --all
+        ./scripts/dev.sh lint
+        ./scripts/dev.sh test
+        ./scripts/dev.sh build
+        [[ ${2:-} != --full ]] || ./scripts/dev.sh --vm "$VM" vm-ui-test --all
         ;;
     release-build)
         generate
