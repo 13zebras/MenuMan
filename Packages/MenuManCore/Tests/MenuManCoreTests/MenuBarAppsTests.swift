@@ -85,11 +85,12 @@ final class MenuBarAppsTests {
         #expect(switches.isAllowed[caffeine] == false)
     }
 
-    @Test(arguments: [true, false])
-    func `a pick lasts past bar dismissal until the menu closes or its owner quits`(quit: Bool) async throws {
+    @Test(arguments: [true, false], [true, false])
+    func `a pick lasts until the menu closes or its owner quits`(quit: Bool, show: Bool) async throws {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()
         switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(show)
         let entry = try #require(apps.hidden.first)
         source.events.continuation.yield(.pressing(1))
         source.events.continuation.yield(.accepted)
@@ -99,6 +100,9 @@ final class MenuBarAppsTests {
             #expect(apps.isPicking && apps.pickedMenuMayBeOpen)
             apps.barClosed()
             opened = true
+            switches.setShowingEverything(!show)
+            switches.setShowingEverything(show)
+            #expect(switches.picked == caffeine)
             #expect(switches.isAllowed[caffeine] == true)
             #expect(apps.hidden == [entry])
             if quit {
@@ -113,7 +117,7 @@ final class MenuBarAppsTests {
         #expect(opened)
         #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
         #expect(apps.pickMessage == nil)
-        #expect(switches.isAllowed[caffeine] == false)
+        #expect(switches.isAllowed[caffeine] == show)
     }
 
     @Test
@@ -232,16 +236,19 @@ extension MenuBarAppsTests {
         #expect(apps.all.map(\.id).sorted() == [timer, caffeine])
     }
 
-    @Test
-    func `only an app that arrives after the first launch is new, until it is sorted`() async throws {
+    @Test(arguments: [true, false])
+    func `only an app that arrives after the first launch is new, until sorted`(show: Bool) async throws {
         source.installed[untracked] = "/Applications/New.app"
-        let (apps, _) = await launch()
+        let (apps, first) = await launch()
+        first.setShowingEverything(show)
         #expect(!apps.hasNewApps)
         try store.changeOutside(tracked([caffeine, timer, own, "com.example.deleted"]))
         #expect(!apps.hasNewApps, "Only an app that is in the list can be new")
         try store.changeOutside(tracked([caffeine, timer, untracked]))
         #expect(apps.all.filter(\.isNew).map(\.id) == [untracked])
 
+        first.setShowingEverything(false)
+        #expect(first.isAllowed[untracked] == true)
         let (later, switches) = await launch()
         #expect(later.hasNewApps, "Still new after a relaunch")
         switches.move(untracked, to: .visible)

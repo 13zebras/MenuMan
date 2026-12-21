@@ -80,7 +80,7 @@ final class SettingsTests {
         #expect(switches.problem == .writeFailed)
         #expect(switches.isWaitingToShow(caffeine))
         store.ignoresWrites = false
-        switches.applyLists()
+        switches.retry()
         #expect(switches.problem == nil)
         #expect(!switches.isWaitingToShow(caffeine))
         #expect(switches.isAllowed[caffeine] == true)
@@ -120,6 +120,78 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).hiddenBarShortcut == shortcut)
         Preferences(defaults: defaults).hiddenBarShortcut = nil
         #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `quitting or crashing during Show Everything preserves the original switches`(quit: Bool) throws {
+        let store = FakeStore(fixture(timer: false))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .alwaysHidden)
+        switches.setShowingEverything(true)
+        #expect(try text(store.data) == text(fixture()))
+        if quit {
+            #expect(switches.restore())
+            #expect(try text(store.data) == text(fixture(timer: false)))
+        }
+        let next = MenuBarSwitches(store: store, defaults: defaults)
+        next.applyLists()
+        #expect(!next.isShowingEverything)
+        #expect(try text(store.data) == text(fixture(caffeine: false, timer: false)))
+        #expect(next.restore())
+        #expect(try text(store.data) == text(fixture(timer: false)))
+    }
+
+    @Test
+    func `moving apps during Show Everything takes effect when it ends`() throws {
+        let store = FakeStore(fixture())
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        let apps = MenuBarApps(switches: switches, source: FakeSource(), ownBundleID: nil)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        let writes = store.writes
+        switches.dropInHidden(timer, at: 0, in: apps.hidden)
+        #expect(apps.hidden.map(\.id) == [timer, caffeine])
+        switches.move(caffeine, to: .visible)
+        #expect(store.writes == writes)
+        switches.setShowingEverything(false)
+        #expect(apps.hidden.map(\.id) == [timer])
+        #expect(try text(store.data) == text(fixture(timer: false)))
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture()))
+    }
+
+    @Test(arguments: [true, false])
+    func `quitting Show Everything respects a pending switch-off even during a pick`(picking: Bool) throws {
+        let store = FakeStore(fixture())
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .hidden)
+        switches.setShowingEverything(true)
+        if picking { #expect(switches.showForPick(timer)) }
+        let writes = store.writes
+        store.data = fixture(caffeine: false)
+        #expect(switches.restore())
+        #expect(switches.picked == nil)
+        #expect(store.writes == writes)
+        #expect(try text(store.data) == text(fixture(caffeine: false)))
+    }
+
+    @Test
+    func `the Show Everything shortcut is saved independently of the hidden bar shortcut`() throws {
+        let settings = Preferences(defaults: defaults)
+        #expect(settings.showEverythingShortcut == nil)
+        let show = try #require(Shortcut(keyCode: 11, modifiers: [.control, .option], characters: "b"))
+        settings.showEverythingShortcut = show
+        settings.hiddenBarShortcut = Shortcut(keyCode: 49, modifiers: .option, characters: " ")
+        let next = Preferences(defaults: defaults)
+        #expect(next.showEverythingShortcut == show)
+        next.showEverythingShortcut = nil
+        #expect(Preferences(defaults: defaults).showEverythingShortcut == nil)
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == settings.hiddenBarShortcut)
     }
 
     @Test
@@ -213,5 +285,88 @@ final class SettingsTests {
         service.status = .enabled
         item.refresh()
         #expect(item.error == nil)
+    }
+}
+
+extension SettingsTests {
+    @Test(arguments: [true, false], [true, false])
+    func `a failed toggle retries once before rolling back`(show: Bool, lasting: Bool) throws {
+        let store = FakeStore(fixture(timer: false))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .alwaysHidden)
+        switches.setShowingEverything(!show)
+        let writes = store.writes
+        store.afterWrite = {
+            store.data = fixture(caffeine: !show, timer: !show)
+            store.ignoresWrites = lasting
+        }
+        switches.setShowingEverything(show)
+        store.reportChange()
+        #expect(store.writes == writes + 2)
+        #expect(switches.problem == (lasting ? .writeFailed : nil))
+        let expected = lasting ? !show : show
+        #expect(switches.isShowingEverything == expected)
+        #expect(try text(store.data) == text(fixture(caffeine: expected, timer: expected)))
+        if lasting {
+            #expect(!switches.isWaitingToShow(caffeine))
+            store.ignoresWrites = false
+            switches.retry()
+            #expect(switches.problem == nil)
+            #expect(switches.isShowingEverything == show)
+            #expect(try text(store.data) == text(fixture(caffeine: show, timer: show)))
+        }
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture(timer: false)))
+    }
+
+    @Test(arguments: [true, false])
+    func `a partial write preserves both original switches after rollback`(show: Bool) throws {
+        let store = FakeStore(fixture(timer: false))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .alwaysHidden)
+        switches.setShowingEverything(!show)
+        store.afterWrite = {
+            store.data = fixture(caffeine: false, timer: true)
+            store.writeProblem = .writeFailed
+        }
+        switches.setShowingEverything(show)
+        #expect(switches.problem == .writeFailed)
+        #expect(switches.isShowingEverything == !show)
+        store.writeProblem = nil
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture(timer: false)))
+    }
+
+    @Test
+    func `ending Show Everything never reverses a pending switch-off`() throws {
+        let store = FakeStore(fixture())
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        let writes = store.writes
+        store.data = fixture(caffeine: false)
+        store.afterWrite = { [unowned store] in store.writeProblem = .writeFailed }
+        switches.setShowingEverything(false)
+        #expect(store.writes == writes)
+        #expect(!switches.isShowingEverything)
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture(caffeine: false)))
+    }
+
+    @Test
+    func `moving a temporarily shown app to Visible during access loss needs no restore`() {
+        let store = FakeStore(fixture(caffeine: false))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        store.problem = .noAccess
+        switches.move(caffeine, to: .visible)
+        #expect(switches.restore())
     }
 }

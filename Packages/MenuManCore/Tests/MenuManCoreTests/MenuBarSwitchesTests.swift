@@ -3,55 +3,6 @@ import Foundation
 import Testing
 
 @MainActor
-final class FakeStore: SwitchStore {
-    var data: Data
-    var problem: SwitchProblem?
-    var writeProblem: SwitchProblem?
-    var ignoresWrites = false
-    var writes = 0
-    /// Runs once, between a write and the read that checks it.
-    var afterWrite: (() -> Void)?
-    private(set) var onChange: (() -> Void)?
-    var hasAccess: Bool { problem != .noAccess }
-
-    init(_ data: Data) {
-        self.data = data
-    }
-
-    func read() throws -> Data {
-        if let problem { throw problem }
-        return data
-    }
-
-    func write(_ data: Data) throws {
-        if let problem = problem ?? writeProblem { throw problem }
-        writes += 1
-        if !ignoresWrites { self.data = data }
-        afterWrite?()
-        afterWrite = nil
-    }
-
-    func watch(onChange: @escaping @MainActor () -> Void) {
-        self.onChange = onChange
-    }
-
-    func stopWatching() {
-        onChange = nil
-    }
-
-    /// As System Settings, or another app, would.
-    func changeOutside(_ data: Data) {
-        self.data = data
-        reportChange()
-    }
-
-    /// The real one does this after each change, MenuMan's own included, once MenuMan is done with it.
-    func reportChange() {
-        onChange?()
-    }
-}
-
-@MainActor
 final class MenuBarSwitchesTests {
     private let store = FakeStore(fixture())
     private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
@@ -323,6 +274,56 @@ final class MenuBarSwitchesTests {
 }
 
 extension MenuBarSwitchesTests {
+    @Test
+    func `toggling Show Everything restores both lists without touching an unrelated switch`() throws {
+        store.data = fixture(timer: false)
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        try expectStored(fixture(timer: false))
+        switches.move(caffeine, to: .alwaysHidden)
+        switches.move(timer, to: .hidden)
+        try expectStored(fixture())
+        switches.setShowingEverything(false)
+        try expectStored(fixture(caffeine: false, timer: false))
+        #expect(switches.hidden == [timer])
+        #expect(switches.alwaysHidden == [caffeine])
+        #expect(switches.restore())
+        try expectStored(fixture(timer: false))
+    }
+
+    @Test
+    func `the Show Everything mode survives sleep and respects an outside switch-off at quit`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        store.changeOutside(fixture(caffeine: false, timer: false))
+        try expectStored(fixture(timer: false))
+        switches.pause()
+        store.changeOutside(fixture(caffeine: false))
+        switches.applyLists()
+        try expectStored(fixture())
+        #expect(switches.restore())
+        try expectStored(fixture(caffeine: false))
+    }
+
+    @Test
+    func `an unreadable file defers Show Everything changes without losing the list`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        for show in [true, false] {
+            store.problem = .unreadable
+            switches.setShowingEverything(show)
+            try expectStored(fixture(caffeine: !show))
+            #expect(switches.problem == .unreadable)
+            store.problem = nil
+            store.reportChange()
+            #expect(switches.problem == nil)
+            try expectStored(fixture(caffeine: show))
+            #expect(switches.hidden == [caffeine])
+        }
+    }
+
     @Test
     func `a lost cleanup write is retried without losing the original switch`() throws {
         let switches = launch()

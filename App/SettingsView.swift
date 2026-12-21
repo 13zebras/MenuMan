@@ -10,6 +10,7 @@ struct SettingsView: View {
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
     let hiddenBarShortcut: GlobalShortcut
+    let showEverythingShortcut: GlobalShortcut
     let exportSettings: () -> Void
     let importSettings: () -> Void
     @Environment(\.appearsActive) private var appearsActive
@@ -63,12 +64,7 @@ struct SettingsView: View {
                     set: { if hiddenBarShortcut.set($0) { preferences.hiddenBarShortcut = $0 } },
                 ))
             }
-            if let refused = hiddenBarShortcut.refused {
-                Label(
-                    "\(refused.description) can't be used. Another app or another shortcut uses it.",
-                    systemImage: "exclamationmark.triangle.fill",
-                )
-            }
+            shortcutWarning(hiddenBarShortcut)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -133,6 +129,13 @@ struct SettingsView: View {
             if let error = loginItem.error {
                 Label("Start at login didn't change: \(error)", systemImage: "exclamationmark.triangle.fill")
             }
+            SettingRow("Show Everything shortcut", "Shows or hides the icons of apps in Hidden and Always Hidden.") {
+                ShortcutRecorder(setting: "Show Everything shortcut", shortcut: Binding(
+                    get: { preferences.showEverythingShortcut },
+                    set: { if showEverythingShortcut.set($0) { preferences.showEverythingShortcut = $0 } },
+                ))
+            }
+            shortcutWarning(showEverythingShortcut)
             SettingRow(
                 "Settings file",
                 "Export saves the lists and every setting to a file, and Import replaces them with those of a file.",
@@ -144,6 +147,16 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func shortcutWarning(_ shortcut: GlobalShortcut) -> some View {
+        if let refused = shortcut.refused {
+            Label(
+                "\(refused.description) can't be used. Another app or another shortcut uses it.",
+                systemImage: "exclamationmark.triangle.fill",
+            )
+        }
     }
 
     private func setStartAtLogin(_ isOn: Bool) {
@@ -171,6 +184,7 @@ private struct SettingRow<Control: View>: View {
                 Text(title)
                 Text(explanation).font(.callout).foregroundStyle(.secondary)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .opacity(isEnabled ? 1 : 0.5)
             Spacer()
             control.labelsHidden().fixedSize()
@@ -188,7 +202,14 @@ private struct AppLists: View {
     var body: some View {
         let all = apps.all
         VStack(alignment: .leading, spacing: 10) {
-            Text("Drag apps between lists to hide or show them. If an app has two icons, both hide together.")
+            if switches.isShowingEverything {
+                Label(
+                    "Show Everything is on. Turn it off to hide apps in Hidden and Always Hidden.",
+                    systemImage: "eye.fill",
+                )
+            } else {
+                Text("Drag apps between lists to hide or show them. If an app has two icons, both hide together.")
+            }
             HStack(spacing: 12) {
                 column(
                     "Visible", "Command-drag icons in the menu bar to reorder them.",
@@ -199,7 +220,9 @@ private struct AppLists: View {
                     group: .hidden, rows: apps.hiddenList,
                 )
                 column(
-                    "Always Hidden", "These apps stay out of the menu bar and the hidden bar.",
+                    "Always Hidden", switches.isShowingEverything
+                        ? "These apps stay out of the hidden bar."
+                        : "These apps stay out of the menu bar and the hidden bar.",
                     group: .alwaysHidden, rows: all.filter { $0.group == .alwaysHidden },
                 )
             }
@@ -212,7 +235,7 @@ private struct AppLists: View {
             if let problem = switches.problem {
                 HStack {
                     Label(problem.localizedDescription, systemImage: "exclamationmark.triangle.fill")
-                    Button("Try Again") { switches.applyLists() }
+                    Button("Try Again") { switches.retry() }
                 }
             }
         }
