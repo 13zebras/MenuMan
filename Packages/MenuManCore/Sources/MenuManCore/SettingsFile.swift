@@ -35,6 +35,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     /// In the order of the hidden bar.
     var hiddenApps: [String] = []
     var alwaysHiddenApps: [String] = []
+    var showRules: [String: ShowRules] = [:]
     var iconStyle = MenuBarIcon.chevron
     var hiddenBarStyle = HiddenBarStyle.vertical
     var hiddenBarSpacing = HiddenBarSpacing.medium
@@ -56,6 +57,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         }
         hiddenApps = try file.decode([String].self, forKey: .hiddenApps)
         alwaysHiddenApps = try file.decode([String].self, forKey: .alwaysHiddenApps)
+        showRules = try file.decodeIfPresent([String: ShowRules].self, forKey: .showRules) ?? showRules
         iconStyle = try file.decodeIfPresent(MenuBarIcon.self, forKey: .iconStyle) ?? iconStyle
         hiddenBarStyle = try file.decodeIfPresent(HiddenBarStyle.self, forKey: .hiddenBarStyle) ?? hiddenBarStyle
         hiddenBarSpacing = try file.decodeIfPresent(HiddenBarSpacing.self, forKey: .hiddenBarSpacing)
@@ -91,6 +93,13 @@ public struct SettingsFile: Codable, Equatable, Sendable {
                 throw SettingsFileError("“\(app)” is in the lists more than once.")
             }
         }
+        for (id, rules) in showRules {
+            guard hiddenApps.contains(id)
+            else { throw SettingsFileError("“\(id)” has show rules but isn’t in Hidden.") }
+            guard rules.companion?.lowercased() != id.lowercased() else {
+                throw SettingsFileError("“\(id)” can’t be its own companion.")
+            }
+        }
         if let hiddenBarShortcut, hiddenBarShortcut.isSameKeyPress(as: showEverythingShortcut) {
             throw SettingsFileError("“hiddenBarShortcut” and “showEverythingShortcut” are the same shortcut.")
         }
@@ -101,6 +110,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     public init(switches: MenuBarSwitches, preferences: Preferences, loginItem: LoginItem) {
         hiddenApps = switches.hidden
         alwaysHiddenApps = switches.alwaysHidden
+        showRules = switches.showRules
         iconStyle = preferences.icon
         hiddenBarStyle = preferences.barStyle
         hiddenBarSpacing = preferences.barSpacing
@@ -127,7 +137,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         to switches: MenuBarSwitches, preferences: Preferences, loginItem: LoginItem,
         setHiddenBarShortcut: (Shortcut?) -> Bool, setShowEverythingShortcut: (Shortcut?) -> Bool,
     ) {
-        switches.setLists(hidden: hiddenApps, alwaysHidden: alwaysHiddenApps)
+        switches.setLists(hidden: hiddenApps, alwaysHidden: alwaysHiddenApps, rules: showRules)
         preferences.icon = iconStyle
         preferences.barStyle = hiddenBarStyle
         preferences.barSpacing = hiddenBarSpacing

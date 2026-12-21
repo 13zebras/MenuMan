@@ -34,7 +34,7 @@ public final class MenuBarApps {
     /// Whether Little Snitch runs, but its own setting keeps its icon from Accessibility.
     public private(set) var littleSnitchIsUnreadable = false
 
-    private var running: [RunningApp]
+    public private(set) var running: [RunningApp]
     private var withIcons: Set<String> = []
     public private(set) var pickMessage: String?
     @ObservationIgnored private(set) var picking: Task<Void, Never>?

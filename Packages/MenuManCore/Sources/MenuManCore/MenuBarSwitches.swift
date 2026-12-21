@@ -14,7 +14,14 @@ public final class MenuBarSwitches {
     public private(set) var isAllowed: [String: Bool] = [:]
     /// Bundle IDs, in the order of the hidden bar.
     public private(set) var hidden: [String] {
-        didSet { defaults.set(hidden, forKey: Keys.hidden) }
+        didSet {
+            defaults.set(hidden, forKey: Keys.hidden)
+            for id in Set(oldValue).subtracting(hidden) {
+                if showRules[id] != nil { showRules[id] = nil }
+                matches[id] = nil
+                dismissed.remove(id)
+            }
+        }
     }
 
     public private(set) var alwaysHidden: [String] {
@@ -35,6 +42,16 @@ public final class MenuBarSwitches {
     private(set) var picked: String?
     public private(set) var isShowingEverything = false
 
+    public private(set) var showRules: [String: ShowRules] {
+        didSet {
+            defaults.set(showRules.isEmpty ? nil : try? JSONEncoder().encode(showRules), forKey: Keys.rules)
+        }
+    }
+
+    @ObservationIgnored private var conditions = RuleConditions()
+    private var matches: [String: ShowReason] = [:]
+    private var dismissed: Set<String> = []
+
     /// An explicit request to show an app can fail even when MenuMan never hid it.
     private var waitingToShow: Set<String> = []
 
@@ -46,7 +63,7 @@ public final class MenuBarSwitches {
         }
     }
 
-    /// A pick or Show Everything can reveal apps that were off before MenuMan touched them.
+    /// Switches temporarily turned on for apps that were off before MenuMan touched them.
     private var toTurnOff: Set<String> {
         didSet {
             guard toTurnOff != oldValue else { return }
@@ -55,6 +72,7 @@ public final class MenuBarSwitches {
     }
 
     private enum Keys {
+        static let rules = "showRules"
         static let hidden = "hiddenApps"
         static let alwaysHidden = "alwaysHiddenApps"
         static let toTurnOn = "appsToTurnOn"
@@ -71,10 +89,14 @@ public final class MenuBarSwitches {
     public init(store: any SwitchStore, defaults: UserDefaults) {
         self.store = store
         self.defaults = defaults
-        hidden = defaults.stringArray(forKey: Keys.hidden) ?? []
+        let ids = defaults.stringArray(forKey: Keys.hidden) ?? []
+        hidden = ids
         alwaysHidden = defaults.stringArray(forKey: Keys.alwaysHidden) ?? []
         toTurnOn = Set(defaults.stringArray(forKey: Keys.toTurnOn) ?? [])
         toTurnOff = Set(defaults.stringArray(forKey: Keys.toTurnOff) ?? [])
+        let data = defaults.data(forKey: Keys.rules) ?? Data()
+        showRules = (try? JSONDecoder().decode([String: ShowRules].self, from: data))?
+            .filter { ids.contains($0.key) } ?? [:]
         sorted = defaults.stringArray(forKey: Keys.sorted).map(Set.init)
     }
 
@@ -105,7 +127,9 @@ public final class MenuBarSwitches {
             move(bundleID, to: .hidden, before: rows[offset...])
         }
     }
+}
 
+extension MenuBarSwitches {
     private func placeInHidden(_ bundleID: String, before following: ArraySlice<MenuBarApp>) {
         var order = hidden.filter { $0 != bundleID }
         // Deleted apps still have places in storage, and an outside switch change can remove a neighbor.
@@ -222,6 +246,7 @@ public final class MenuBarSwitches {
         // No need to hide a picked app first. Its original switch is already recorded.
         failedToggle = false
         isShowingEverything = false
+        matches.removeAll()
         picked = nil
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
@@ -253,7 +278,7 @@ public final class MenuBarSwitches {
     }
 
     private func temporarilyShown(_ id: String) -> Bool {
-        isShowingEverything || id == picked
+        isShowingEverything || id == picked || (matches[id] != nil && !dismissed.contains(id) && hidden.contains(id))
     }
 
     private func applyVisibility(in apps: inout TrackedApps) {
@@ -262,6 +287,8 @@ public final class MenuBarSwitches {
         let current = apps.isAllowed
         for id in listed {
             guard let allowed = current[id] else { continue }
+            // A switch-off in System Settings dismisses the whole reveal until the last matching rule ends.
+            if !allowed, isAllowed[id] == true, matches[id] != nil { dismissed.insert(id) }
             let show = temporarilyShown(id)
             guard show != allowed else { continue }
             if show {
@@ -320,8 +347,42 @@ public final class MenuBarSwitches {
 }
 
 public extension MenuBarSwitches {
+    func setRules(_ rules: ShowRules, for id: String) {
+        guard hidden.contains(id) else { return }
+        showRules[id] = rules == ShowRules() ? nil : rules
+        updateRules(conditions)
+    }
+
+    func showReason(for id: String) -> ShowReason? {
+        guard !isShowingEverything, picked != id, !dismissed.contains(id), isAllowed[id] == true else { return nil }
+        return matches[id]
+    }
+
+    func updateRules(_ conditions: RuleConditions, now: Date = .now, resuming: Bool = false) {
+        self.conditions = conditions
+        let next = conditions.matches(showRules, keeping: matches, now: now)
+        dismissed.formIntersection(next.keys)
+        if resuming {
+            matches = next
+            applyWithRetry()
+            return
+        }
+        let continuing = matches.filter { next[$0.key] != nil }
+        guard continuing.count != matches.count || continuing.count != next.count else {
+            if matches != next { matches = next }
+            return
+        }
+        // End old reveals before reading outside changes. A pending switch-on can remove an app from Hidden.
+        matches = continuing
+        switchesChanged()
+        matches = next.filter { hidden.contains($0.key) }
+        applyWithRetry()
+    }
+
     /// Replaces both lists at once, for an import. An app that leaves them is turned on, as a move to Visible does.
-    func setLists(hidden newHidden: [String], alwaysHidden newAlwaysHidden: [String]) {
+    func setLists(
+        hidden newHidden: [String], alwaysHidden newAlwaysHidden: [String], rules: [String: ShowRules] = [:],
+    ) {
         let listed = Set(newHidden + newAlwaysHidden)
         let removed = Set(hidden + alwaysHidden).subtracting(listed)
         failedToggle = false
@@ -330,6 +391,9 @@ public extension MenuBarSwitches {
         sorted?.formUnion(listed)
         hidden = newHidden
         alwaysHidden = newAlwaysHidden
+        showRules = rules.filter { hidden.contains($0.key) }
+        matches = conditions.matches(showRules, keeping: matches, now: .now)
+        dismissed.formIntersection(matches.keys)
         showOrWait(removed)
     }
 }

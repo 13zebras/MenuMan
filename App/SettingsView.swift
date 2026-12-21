@@ -334,6 +334,7 @@ private struct AppLists: View {
             }
             .contentShape(Rectangle())
             .draggable(DraggedApp(source: dragSource, bundleID: app.id))
+            if index != nil { ShowRulesButton(app: app, switches: switches) }
             Menu {
                 if app.group != .visible {
                     Button("Move to Visible") { switches.move(app.id, to: .visible) }

@@ -6,11 +6,13 @@ public struct RunningApp: Sendable {
     public let bundleID: String
     public let processID: pid_t
     public let url: URL
+    public let launchDate: Date?
 
-    public init(bundleID: String, processID: pid_t, url: URL) {
+    public init(bundleID: String, processID: pid_t, url: URL, launchDate: Date? = nil) {
         self.bundleID = bundleID
         self.processID = processID
         self.url = url
+        self.launchDate = launchDate
     }
 }
 
@@ -57,7 +59,12 @@ public final class WorkspaceApps: AppSource {
     public var running: [RunningApp] {
         NSWorkspace.shared.runningApplications.compactMap { app in
             guard let bundleID = app.bundleIdentifier, let url = app.bundleURL else { return nil }
-            return RunningApp(bundleID: bundleID, processID: app.processIdentifier, url: url)
+            return RunningApp(
+                bundleID: bundleID,
+                processID: app.processIdentifier,
+                url: url,
+                launchDate: app.launchDate,
+            )
         }
     }
 
@@ -89,9 +96,19 @@ public final class WorkspaceApps: AppSource {
                 defer { events.finish() }
                 for pid in processes {
                     guard let icon = Self.firstIcon(in: pid), Self.isOnScreen(icon) else { continue }
-                    IconObserver(pid: pid, events: events).press(icon)
+                    IconObserver(pid: pid, events: events).watch(pressing: icon)
                     return
                 }
+            }
+        }
+    }
+
+    /// A rule can end while the user is in a menu they opened directly from the menu bar.
+    public static func menuEvents(in pid: pid_t) -> AsyncStream<IconEvent> {
+        AsyncStream { events in
+            Thread.detachNewThread {
+                defer { events.finish() }
+                IconObserver(pid: pid, events: events).watch(pressing: nil)
             }
         }
     }
@@ -150,7 +167,7 @@ extension AsyncStream<IconEvent>.Continuation {
     }
 }
 
-/// One thread owns the observer and its elements for the lifetime of a pick.
+/// One thread owns the observer and its elements while watching a menu.
 private final class IconObserver {
     private let pid: pid_t
     private let app: AXUIElement
@@ -166,7 +183,7 @@ private final class IconObserver {
         self.events = events
     }
 
-    func press(_ icon: AXUIElement) {
+    func watch(pressing icon: AXUIElement?) {
         var observer: AXObserver?
         AXObserverCreate(pid, { _, element, name, context in
             guard let context else { return }
@@ -175,11 +192,12 @@ private final class IconObserver {
         }, &observer)
         guard let observer else { return }
         AXUIElementSetMessagingTimeout(app, 0.5)
-        for name in [kAXMenuOpenedNotification, kAXMenuClosedNotification, kAXCreatedNotification,
-                     kAXWindowCreatedNotification, kAXUIElementDestroyedNotification,
-                     kAXWindowMiniaturizedNotification, kAXApplicationDeactivatedNotification,
-                     kAXFocusedWindowChangedNotification]
-        {
+        let menuEvents = [kAXMenuOpenedNotification, kAXMenuClosedNotification, kAXUIElementDestroyedNotification]
+        let pickEvents = [kAXCreatedNotification,
+                          kAXWindowCreatedNotification,
+                          kAXWindowMiniaturizedNotification, kAXApplicationDeactivatedNotification,
+                          kAXFocusedWindowChangedNotification]
+        for name in icon == nil ? menuEvents : menuEvents + pickEvents {
             let context = Unmanaged.passUnretained(self).toOpaque()
             if AXObserverAddNotification(observer, app, name as CFString, context) == .success {
                 notifications.insert(name)
@@ -192,6 +210,16 @@ private final class IconObserver {
         defer {
             CFRunLoopRemoveSource(loop, source, .defaultMode)
             withExtendedLifetime((observer, self)) {}
+        }
+        guard let icon else {
+            guard notifications.contains(kAXMenuOpenedNotification),
+                  notifications.contains(kAXMenuClosedNotification) else { return }
+            events.onTermination = { _ in
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
+                CFRunLoopWakeUp(loop)
+            }
+            CFRunLoopRun()
+            return
         }
         previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
         let allowed = events.mayPress(pid) {

@@ -12,6 +12,9 @@ let validSettingsFile = """
   "version": 1,
   "hiddenApps": ["\(settingsFileMissingApp)", "\(caffeine)"],
   "alwaysHiddenApps": ["\(timer)"],
+  "showRules": {
+    "\(caffeine)": {"frontmost": true, "launchSeconds": 12, "power": "battery", "companion": "\(timer)"}
+  },
   "iconStyle": "dot",
   "hiddenBarStyle": "horizontal",
   "hiddenBarSpacing": "large",

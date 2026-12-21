@@ -20,6 +20,13 @@ private let sameShortcutTwice = changed(
 
 private let damaged = [
     sameShortcutTwice,
+    changed("\"\(caffeine)\": {", to: "\"\(timer)\": {"),
+    changed("\"launchSeconds\": 12", to: "\"launchSeconds\": 0"),
+    changed("\"launchSeconds\": 12", to: "\"launchSeconds\": 61"),
+    changed("\"battery\"", to: "\"solar\""),
+    changed("\"companion\": \"\(timer)\"", to: "\"companion\": \"\""),
+    changed("\"companion\": \"\(timer)\"", to: "\"companion\": \"\(caffeine)\""),
+    changed("\"showRules\": {", to: "\"showRules\": {\"\(missing)\": {},"),
     "", "not a settings file", "[]", "{}", String(valid.dropLast(60)),
     changed("\"version\": 1", to: "\"version\": 2"),
     changed("\"version\": 1", to: "\"version\": 0"),
@@ -76,6 +83,9 @@ final class SettingsFileTests {
         let fresh = try first.file.data()
         for id in [timer, missing, caffeine] { first.switches.move(id, to: .hidden) }
         first.switches.move("com.example.gone", to: .alwaysHidden)
+        var rules = ShowRules()
+        rules.frontmost = true
+        first.switches.setRules(rules, for: caffeine)
         first.preferences.icon = .ellipsis
         first.preferences.barStyle = .horizontal
         first.preferences.barSpacing = .small
@@ -121,6 +131,7 @@ final class SettingsFileTests {
         let file = try SettingsFile(data: Data(valid.utf8), ownBundleID: own)
         #expect(file.hiddenApps == [missing, caffeine])
         #expect(file.alwaysHiddenApps == [timer])
+        #expect(file.showRules[caffeine]?.launchSeconds == 12)
         #expect(file.iconStyle == .dot)
         #expect(file.hiddenBarStyle == .horizontal)
         #expect(file.hiddenBarSpacing == .large)

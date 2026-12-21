@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switches.setShowingEverything(!switches.isShowingEverything)
     }
 
+    private lazy var ruleMonitor = RuleMonitor(switches: switches, apps: apps)
     private var menuBarItem: MenuBarItem?
     let hiddenBar = HiddenBar()
     private var emptyMenuBarClicks: EmptyMenuBarClicks?
@@ -64,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         hiddenBarShortcut.start(with: preferences.hiddenBarShortcut)
         showEverythingShortcut.start(with: preferences.showEverythingShortcut)
-        switches.applyLists()
+        ruleMonitor.start()
         apps.refresh()
         openSetupForMissingPermissions()
         loginItem.setUp()
@@ -125,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         // Closing the bar can end a pick, so clear temporary reveals first.
+        ruleMonitor.stop()
         let restored = switches.restore()
         // An open bar holds Escape in every app, also under the alert below.
         hiddenBar.close()
@@ -145,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func willSleep() {
+        ruleMonitor.stop()
         apps.cancelPick()
         hiddenBar.close()
         switches.pause()
@@ -156,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func didWake() {
-        switches.applyLists()
+        ruleMonitor.start()
         apps.refresh()
     }
 
