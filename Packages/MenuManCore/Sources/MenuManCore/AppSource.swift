@@ -128,6 +128,28 @@ public final class WorkspaceApps: AppSource {
     }
 }
 
+extension AsyncStream<IconEvent>.Continuation {
+    /// Asks the main actor for the press, and waits on this thread for the answer. The main actor never waits for
+    /// this thread, so the wait can't deadlock, and it ends with the pick at the latest.
+    /// - Parameter onCancel: Called when the pick is cancelled, during the wait or later.
+    /// - Returns: False if the pick ended before the answer.
+    func mayPress(_ pid: pid_t, onCancel: @escaping @Sendable () -> Void) -> Bool {
+        let answer = DispatchSemaphore(value: 0)
+        let allowed = OSAllocatedUnfairLock(initialState: false)
+        onTermination = { reason in
+            answer.signal()
+            if case .cancelled = reason { onCancel() }
+        }
+        let asked = yield(.pressing(pid) {
+            allowed.withLock { $0 = true }
+            answer.signal()
+        })
+        guard case .enqueued = asked else { return false }
+        answer.wait()
+        return allowed.withLock { $0 }
+    }
+}
+
 /// One thread owns the observer and its elements for the lifetime of a pick.
 private final class IconObserver {
     private let pid: pid_t
@@ -171,24 +193,12 @@ private final class IconObserver {
             CFRunLoopRemoveSource(loop, source, .defaultMode)
             withExtendedLifetime((observer, self)) {}
         }
-        let answer = DispatchSemaphore(value: 0)
-        let allowed = OSAllocatedUnfairLock(initialState: false)
-        events.onTermination = { reason in
-            // A pick that ends doesn't leave this thread waiting for its answer.
-            answer.signal()
-            guard case .cancelled = reason else { return }
+        previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
+        let allowed = events.mayPress(pid) {
             CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
             CFRunLoopWakeUp(loop)
         }
-        previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
-        let asked = events.yield(.pressing(pid) {
-            allowed.withLock { $0 = true }
-            answer.signal()
-        })
-        guard case .enqueued = asked else { return }
-        // The main actor never waits for this thread, so the wait can't deadlock. It ends with the pick at the latest.
-        answer.wait()
-        guard allowed.withLock({ $0 }) else { return }
+        guard allowed else { return }
         AXUIElementSetMessagingTimeout(icon, 0.25)
         var result = AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
         if result == .actionUnsupported {
