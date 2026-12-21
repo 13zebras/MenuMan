@@ -14,6 +14,9 @@ final class FakeSource: AppSource {
     }
 
     var iconOwners: Set<String> = []
+    var events = AsyncStream<IconEvent>.makeStream()
+
+    func openIcon(in _: [pid_t]) -> AsyncStream<IconEvent> { events.stream }
     var installed: [String: String] = [
         caffeine: "/Applications/Caffeine.app",
         timer: "/Users/me/Applications/Alarm.app",
@@ -69,6 +72,99 @@ final class MenuBarAppsTests {
     private func tracked(_ bundleIDs: [String]) throws -> Data {
         let records: [[String: Any]] = bundleIDs.flatMap { [["bundle": ["_0": $0]], ["isAllowed": true]] }
         return try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
+    }
+
+    @Test
+    func `a failed reveal reports an error and preserves the original switch`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        store.ignoresWrites = true
+        apps.pick(apps.hidden[0]) { Issue.record("Opened after a failed switch change") }
+        #expect(apps.pickError != nil)
+        #expect(switches.picked == nil)
+        #expect(switches.isAllowed[caffeine] == false)
+        store.ignoresWrites = false
+        #expect(switches.restore())
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test
+    func `a pending outside change prevents a pick from hiding a now visible app`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        store.data = fixture()
+        apps.pick(apps.hidden[0]) { Issue.record("Opened a visible app") }
+        #expect(switches.hidden.isEmpty)
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test
+    func `picking a stopped app reports why without touching its switch`() async throws {
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        apps.pick(entry) { Issue.record("Opened a stopped app") }
+        #expect(apps.pickError == "Caffeine isn’t running.")
+        #expect(store.writes == 1)
+        apps.barClosed()
+        #expect(apps.pickError == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `missing icons and presses with no response explain the problem and hide again`(found: Bool) async throws {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        if found { source.events.continuation.yield(.pressing(1)) }
+        source.events.continuation.finish()
+        apps.pick(entry) { Issue.record("Closed the bar on failure") }
+        await apps.picking?.value
+        #expect(apps.pickError?.contains(found ? "didn’t open" : "Couldn’t find") == true)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    @Test(arguments: [true, false])
+    func `a pick lasts past bar dismissal until the menu closes or its owner quits`(quit: Bool) async throws {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        source.events.continuation.yield(.pressing(1))
+        source.events.continuation.yield(.opened)
+        var opened = false
+        apps.pick(entry) {
+            apps.barClosed()
+            opened = true
+            #expect(switches.isAllowed[caffeine] == true)
+            if quit {
+                self.source.running = []
+            } else {
+                self.source.events.continuation.finish()
+            }
+        }
+        await apps.picking?.value
+        #expect(opened)
+        #expect(apps.pickError == nil)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    @Test
+    func `late events from a cancelled pick cannot close the new bar or hide its icon`() async {
+        source.running = [app(caffeine), app(timer)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .hidden)
+        apps.pick(apps.hidden[0]) { Issue.record("Opened a cancelled pick") }
+        let first = apps.picking
+        apps.pick(apps.hidden[1]) { Issue.record("Opened before confirmation") }
+        await first?.value
+        #expect(switches.isAllowed[caffeine] == false)
+        #expect(switches.isAllowed[timer] == true)
+        apps.barClosed()
+        #expect(switches.isAllowed[timer] == false)
     }
 
     @Test

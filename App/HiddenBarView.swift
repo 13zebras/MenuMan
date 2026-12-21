@@ -5,9 +5,12 @@ struct HiddenBarView: View, Equatable {
     let entries: [MenuBarApp]
     let style: HiddenBarStyle
     let spacing: HiddenBarSpacing
+    let error: String?
+    let bar: HiddenBar
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading) {
+            if let error { Text(error).foregroundStyle(.secondary) }
             if entries.isEmpty {
                 Text("No hidden apps").foregroundStyle(.secondary).padding(4)
             } else {
@@ -26,18 +29,24 @@ struct HiddenBarView: View, Equatable {
         case .vertical:
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(entries) { app in
-                    HStack(spacing: 8) {
-                        icon(app).accessibilityHidden(true)
-                        Text(app.name).lineLimit(1)
+                    Button { bar.pick(app) } label: {
+                        HStack(spacing: 8) {
+                            icon(app).accessibilityHidden(true)
+                            Text(app.name).lineLimit(1)
+                        }
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 4)
-                    .accessibilityElement(children: .combine)
+                    .buttonStyle(.plain)
                 }
             }
         case .horizontal:
             HStack(spacing: spacing.points) {
                 ForEach(entries) { app in
-                    icon(app).accessibilityLabel(app.name).help(app.name)
+                    Button { bar.pick(app) } label: {
+                        icon(app).accessibilityLabel(app.name).help(app.name)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

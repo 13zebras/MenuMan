@@ -11,6 +11,7 @@ final class HiddenBar: NSObject {
     private var content: NSHostingController<HiddenBarView>?
     private var localClicks: Any?
     private var otherClicks: Any?
+    private weak var apps: MenuBarApps?
 
     var isVisible: Bool { updates != nil }
 
@@ -42,9 +43,11 @@ final class HiddenBar: NSObject {
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
             menuBarHeight: NSStatusBar.system.thickness,
         )
+        self.apps = apps
         updates = Task {
             let views = Observations {
-                HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing)
+                HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
+                              error: apps.pickError, bar: self)
             }
             for await view in views {
                 guard !Task.isCancelled else { return }
@@ -68,7 +71,13 @@ final class HiddenBar: NSObject {
         panel.orderFrontRegardless()
     }
 
+    func pick(_ app: MenuBarApp) {
+        apps?.pick(app) { [weak self] in self?.close() }
+    }
+
     @objc func close() {
+        apps?.barClosed()
+        apps = nil
         updates?.cancel()
         updates = nil
         if let localClicks { NSEvent.removeMonitor(localClicks) }

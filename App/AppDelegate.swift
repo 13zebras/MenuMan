@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        apps.cancelPick()
         // A second signal would open a second alert.
         terminationSignal?.cancel()
         if !switches.restore() {
@@ -107,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func willSleep() {
+        apps.cancelPick()
         hiddenBar.close()
         switches.pause()
     }

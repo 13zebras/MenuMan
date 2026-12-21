@@ -29,6 +29,12 @@ public final class MenuBarApps {
 
     private var running: [RunningApp]
     private var withIcons: Set<String> = []
+    public private(set) var pickError: String?
+    @ObservationIgnored private(set) var picking: Task<Void, Never>?
+    @ObservationIgnored private var watchingPick: Task<Void, Never>?
+    @ObservationIgnored private var openingTimeout: Task<Void, Never>?
+    private var opened = false
+    private var owner: pid_t?
 
     @ObservationIgnored private let switches: MenuBarSwitches
     @ObservationIgnored let source: any AppSource
@@ -64,6 +70,90 @@ public final class MenuBarApps {
     /// Installed apps in the order of the Hidden list, even when they aren't running.
     public var hidden: [MenuBarApp] {
         apps(in: switches.hidden, runningURLs: runningURLs)
+    }
+
+    public func pick(_ app: MenuBarApp, onOpen: @escaping @MainActor () -> Void) {
+        cancelPick()
+        let processes = running.filter { $0.bundleID == app.id }.map(\.processID)
+        guard !processes.isEmpty else {
+            pickError = "\(app.name) isn’t running."
+            return
+        }
+        guard source.hasAccessibility else {
+            pickError = "Allow Accessibility access to open \(app.name)."
+            return
+        }
+        guard switches.showForPick(app.id) else {
+            pickError = "Couldn’t show \(app.name) in the menu bar."
+            return
+        }
+        watchingPick = Task { await watchPick(app) }
+        picking = Task {
+            // Allow the menu bar animation to finish before hit testing the item.
+            guard await (try? Task.sleep(for: .milliseconds(700))) != nil else { return }
+            // Bound the whole attempt, including a hung process during discovery or observer setup.
+            openingTimeout = Task {
+                guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
+                finishPick(app)
+            }
+            for await event in source.openIcon(in: processes) {
+                guard !Task.isCancelled else { return }
+                switch event {
+                case let .pressing(pid): owner = pid
+                case .opened:
+                    openingTimeout?.cancel()
+                    opened = true
+                    onOpen()
+                }
+            }
+            guard !Task.isCancelled else { return }
+            finishPick(app)
+        }
+    }
+
+    private func finishPick(_ app: MenuBarApp) {
+        let failed = !opened
+        let found = owner != nil
+        cancelPick()
+        if failed {
+            pickError = found ? "\(app.name) didn’t open a menu or window."
+                : "Couldn’t find \(app.name) in the menu bar."
+        }
+    }
+
+    private func watchPick(_ app: MenuBarApp) async {
+        let activePick = Observations { [self] in
+            switches.picked == app.id && hasAccessibility && running.contains {
+                $0.bundleID == app.id && (owner == nil || owner == $0.processID)
+            }
+        }
+        for await active in activePick {
+            guard !Task.isCancelled else { return }
+            if !active {
+                let pending = !opened
+                cancelPick()
+                if pending { pickError = "Couldn’t open \(app.name)." }
+                return
+            }
+        }
+    }
+
+    public func barClosed() {
+        if !opened { cancelPick() }
+        pickError = nil
+    }
+
+    public func cancelPick() {
+        openingTimeout?.cancel()
+        openingTimeout = nil
+        watchingPick?.cancel()
+        watchingPick = nil
+        picking?.cancel()
+        picking = nil
+        switches.endPick()
+        opened = false
+        owner = nil
+        pickError = nil
     }
 
     private func apps(in bundleIDs: some Sequence<String>, runningURLs: [String: URL]) -> [MenuBarApp] {
