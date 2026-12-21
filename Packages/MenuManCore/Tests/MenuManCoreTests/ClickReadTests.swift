@@ -10,8 +10,9 @@ struct ClickReadTests {
     private func heldRead() async -> (answer: Task<Bool, Never>, release: AsyncStream<Void>.Continuation) {
         let (held, release) = AsyncStream.makeStream(of: Void.self)
         let (started, didStart) = AsyncStream.makeStream(of: Void.self)
+        let click = clicks.noteAction()
         let answer = Task { [clicks, later] in
-            await clicks.answer(by: later) {
+            await clicks.answer(since: click, by: later) {
                 didStart.yield()
                 for await _ in held {
                     break
@@ -25,10 +26,25 @@ struct ClickReadTests {
         return (answer, release)
     }
 
+    /// - Returns: The answer for a press with the number `click`, and how many reads it started.
+    private func answer(since click: Int, by deadline: ContinuousClock.Instant) async -> (Bool, reads: Int) {
+        let (reads, didRead) = AsyncStream.makeStream(of: Void.self)
+        let answer = await clicks.answer(since: click, by: deadline) {
+            didRead.yield()
+            return true
+        }
+        didRead.finish()
+        var count = 0
+        for await _ in reads {
+            count += 1
+        }
+        return (answer, count)
+    }
+
     @Test
     func `the answer of a read counts when nothing else happened`() async {
-        #expect(await clicks.answer(by: later) { true })
-        #expect(await !clicks.answer(by: later) { false })
+        #expect(await clicks.answer(since: clicks.noteAction(), by: later) { true })
+        #expect(await !clicks.answer(since: clicks.noteAction(), by: later) { false })
         let (answer, release) = await heldRead()
         release.yield()
         #expect(await answer.value)
@@ -41,29 +57,27 @@ struct ClickReadTests {
         clicks.noteAction()
         release.yield()
         #expect(await !answer.value)
-        #expect(await clicks.answer(by: later) { true }, "The next click counts again")
+        #expect(await clicks.answer(since: clicks.noteAction(), by: later) { true }, "The next click counts again")
+    }
+
+    @Test
+    func `the answer is dropped, without a read, after the bar opened and closed before the read`() async {
+        let click = clicks.noteAction()
+        clicks.noteAction()
+        clicks.noteAction()
+        #expect(await answer(since: click, by: later) == (false, reads: 0))
     }
 
     @Test
     func `a click during a running read doesn't count, and starts no second read`() async {
-        let (answer, release) = await heldRead()
-        let (reads, didRead) = AsyncStream.makeStream(of: Void.self)
-        #expect(await !clicks.answer(by: later) {
-            didRead.yield()
-            return true
-        })
-        didRead.finish()
-        var count = 0
-        for await _ in reads {
-            count += 1
-        }
-        #expect(count == 0)
+        let (first, release) = await heldRead()
+        #expect(await answer(since: clicks.noteAction(), by: later) == (false, reads: 0))
         release.yield()
-        #expect(await answer.value)
+        #expect(await !first.value, "The second click is an action after the first")
     }
 
     @Test
-    func `an answer after the deadline is dropped`() async {
-        #expect(await !clicks.answer(by: .now - .seconds(1)) { true })
+    func `a click after the deadline doesn't count, and starts no read`() async {
+        #expect(await answer(since: clicks.noteAction(), by: .now - .seconds(1)) == (false, reads: 0))
     }
 }

@@ -42,7 +42,8 @@ final class EmptyMenuBarClicks {
     }
 
     private func pressed(_ event: NSEvent, inMenuMan: Bool) {
-        reads.noteAction()
+        // Taken here, because the task below may start after the bar opened and closed.
+        let action = reads.noteAction()
         onPress(event)
         // A double click would open and close the bar. A click with a modifier means something else.
         guard !inMenuMan, event.type == .leftMouseDown, event.clickCount == 1,
@@ -64,7 +65,8 @@ final class EmptyMenuBarClicks {
         )
         Task {
             // The answer is also late if the bar closed another way, or another app came to the front.
-            guard await reads.answer(by: deadline, read: { await probe.isEmpty() }), before == state() else { return }
+            guard await reads.answer(since: action, by: deadline, read: { await probe.isEmpty() }),
+                  before == state() else { return }
             onClick(screen, point.x, event)
         }
     }
