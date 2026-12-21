@@ -47,12 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil,
         )
         NotificationCenter.default.addObserver(
-            hiddenBar, selector: #selector(HiddenBar.close), name: NSApplication.didChangeScreenParametersNotification,
+            self, selector: #selector(displaysChanged), name: NSApplication.didChangeScreenParametersNotification,
             object: nil,
         )
         showMenuBarItem()
         emptyMenuBarClicks = EmptyMenuBarClicks(
             barIsOpen: { [hiddenBar] in hiddenBar.isVisible },
+            onPress: { [hiddenBar] in hiddenBar.forgetDismissal(before: $0) },
             onClick: { [weak self] screen, place, click in
                 self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
             },
@@ -98,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - Parameter click: The click that asks for the bar. Without one, it was the shortcut, and the bar gets the
     ///   keyboard.
     func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat, click: NSEvent? = nil) {
+        // The shortcut is no press of a mouse button, and an empty click that still waits for its answer is older.
+        emptyMenuBarClicks?.noteAction()
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
         if let click, hiddenBar.dismissedByClick(click) { return }
@@ -131,6 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         apps.cancelPick()
         hiddenBar.close()
         switches.pause()
+    }
+
+    @objc private func displaysChanged() {
+        hiddenBar.close()
+        emptyMenuBarClicks?.noteAction()
     }
 
     @objc private func didWake() {

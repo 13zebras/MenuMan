@@ -41,7 +41,10 @@ struct SettingsView: View {
                 ))
             } label: {
                 Text("Hidden bar shortcut")
-                Text("Opens and closes the hidden bar from every app.")
+                Text("""
+                Opens and closes the hidden bar from every app, and other apps don't get this shortcut while \
+                \(MenuManApp.name) runs.
+                """)
             }
             if let refused = hiddenBarShortcut.refused {
                 Label(
