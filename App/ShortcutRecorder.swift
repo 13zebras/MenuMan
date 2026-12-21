@@ -30,8 +30,9 @@ struct ShortcutRecorder: View {
                 keyCode: event.keyCode, modifiers: event.modifierFlags,
                 characters: event.characters(byApplyingModifiers: []),
             ) {
-                shortcut = recorded
+                // First, since no shortcut can be set while they are all suspended.
                 stop()
+                shortcut = recorded
             } else if Int(event.keyCode) == kVK_Escape {
                 stop()
             }

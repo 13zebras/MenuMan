@@ -46,4 +46,28 @@ final class HiddenBarOpeningTests: XCTestCase {
         app.typeKey("b", modifierFlags: [.control, .option])
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The shortcut closes the bar too")
     }
+
+    @MainActor
+    func testReturnPicksTheHighlightedEntryAndKeepsTheKeyboardAfterAnError() throws {
+        let ids = ["com.apple.calculator", "com.apple.TextEdit"]
+        try XCTSkipUnless(ids.allSatisfy { XCUIApplication(bundleIdentifier: $0).state == .notRunning })
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\(ids.joined(separator: ",")))",
+            "-hiddenBarShortcut", shortcut,
+        ]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
+
+        app.typeKey("b", modifierFlags: [.control, .option])
+        let entry = app.buttons["TextEdit"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(entry.isSelected)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["TextEdit isn’t running."].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
+    }
 }

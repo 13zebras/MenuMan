@@ -30,6 +30,8 @@ public final class MenuBarSwitches {
     /// Why the switches don't match the lists, or nil if they do.
     public private(set) var problem: SwitchProblem?
 
+    private(set) var picked: String?
+
     /// The apps whose switch MenuMan turned off, and turns back on. Saved, so that it survives a crash.
     private var toTurnOn: Set<String> {
         didSet {
@@ -43,6 +45,7 @@ public final class MenuBarSwitches {
         static let alwaysHidden = "alwaysHiddenApps"
         static let toTurnOn = "appsToTurnOn"
         static let sorted = "sortedApps"
+        static let picked = "pickedApp"
     }
 
     @ObservationIgnored let store: any SwitchStore
@@ -72,6 +75,7 @@ public final class MenuBarSwitches {
         // An outside change may not be reported yet. The lists would undo it otherwise.
         switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
+        if picked == bundleID { picked = nil }
         hidden.removeAll { $0 == bundleID }
         alwaysHidden.removeAll { $0 == bundleID }
         switch group {
@@ -94,6 +98,31 @@ public final class MenuBarSwitches {
         applyLists(turningOn: [])
     }
 
+    /// The lists stay intact. On relaunch there's no active pick, so the lists hide the icon again.
+    func showForPick(_ id: String) -> Bool {
+        endPick()
+        switchesChanged()
+        guard group(of: id) == .hidden, isAllowed[id] == false, problem == nil else { return false }
+        picked = id
+        defaults.set(id, forKey: Keys.picked)
+        defaults.synchronize()
+        applyLists(turningOn: [id])
+        guard problem == nil, isAllowed[id] == true, picked == id else {
+            endPick()
+            return false
+        }
+        return true
+    }
+
+    func endPick() {
+        guard picked != nil else { return }
+        switchesChanged()
+        picked = nil
+        applyLists()
+        // A single failed write mustn't leave the icon on until the next launch.
+        if problem == .writeFailed { applyLists() }
+    }
+
     private func applyLists(turningOn bundleIDs: Set<String>) {
         store.watch { [weak self] in self?.switchesChanged() }
         update { apps in
@@ -106,12 +135,14 @@ public final class MenuBarSwitches {
 
     /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
     public func pause() {
+        endPick()
         store.stopWatching()
     }
 
     /// Turns on every switch that MenuMan turned off, and keeps the lists for the next launch. For quitting.
     /// - Returns: False if that failed. `problem` says why.
     public func restore() -> Bool {
+        endPick()
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
         guard !toTurnOn.isEmpty else { return true }
@@ -124,8 +155,13 @@ public final class MenuBarSwitches {
         if problem == nil || problem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed { return }
         update { apps in
+            if let picked, apps.isAllowed[picked] != true {
+                // Respect an outside switch-off, even when we quit.
+                if apps.isAllowed[picked] == false { toTurnOn.remove(picked) }
+                self.picked = nil
+            }
             // An app without an earlier record is new, not turned on by someone.
-            hidden = hidden.filter { isAllowed[$0] != false || apps.isAllowed[$0] != true }
+            hidden = hidden.filter { $0 == picked || isAllowed[$0] != false || apps.isAllowed[$0] != true }
             turnOffListed(in: &apps)
         }
     }
@@ -133,12 +169,14 @@ public final class MenuBarSwitches {
     private func turnOffListed(in apps: inout TrackedApps) {
         let listed = Set(hidden + alwaysHidden)
         turnOn(toTurnOn.subtracting(listed), in: &apps)
-        let turnedOff = listed.filter { apps.isAllowed[$0] == true }
+        let turnedOff = listed.filter { $0 != picked && apps.isAllowed[$0] == true }
         for bundleID in turnedOff {
             apps.setAllowed(false, for: bundleID)
         }
         // Saved before the switches change, so that a crash in between can't leave an app hidden for good.
-        toTurnOn.formUnion(turnedOff)
+        // A temporarily shown app may already have been off before MenuMan first hid it.
+        let lastPick = defaults.string(forKey: Keys.picked)
+        toTurnOn.formUnion(turnedOff.filter { $0 != lastPick })
         defaults.synchronize()
     }
 
@@ -150,6 +188,9 @@ public final class MenuBarSwitches {
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) -> Void) {
+        defer {
+            if picked == nil, problem == nil { defaults.removeObject(forKey: Keys.picked) }
+        }
         do {
             var apps = try TrackedApps(data: store.read())
             let before = apps.isAllowed
@@ -180,6 +221,7 @@ public final class MenuBarSwitches {
 
     /// Also after a failed write, so that MenuMan doesn't turn on an app later that it never turned off.
     private func forgetTurnedOn(_ isAllowed: [String: Bool]) {
-        toTurnOn = toTurnOn.filter { isAllowed[$0] != true }
+        let lastPick = defaults.string(forKey: Keys.picked)
+        toTurnOn = toTurnOn.filter { isAllowed[$0] != true || ($0 == lastPick && group(of: $0) != .visible) }
     }
 }
