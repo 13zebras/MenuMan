@@ -143,6 +143,7 @@ final class MenuBarAppsTests {
         source.events.continuation.yield(.opened)
         var opened = false
         apps.pick(entry) {
+            #expect(apps.isPicking && apps.pickedMenuMayBeOpen)
             apps.barClosed()
             opened = true
             #expect(switches.isAllowed[caffeine] == true)
@@ -152,8 +153,11 @@ final class MenuBarAppsTests {
                 self.source.events.continuation.yield(.closed)
             }
         }
+        // The time of a bar that stays open waits for the pick, and Escape for its menu.
+        #expect(apps.isPicking && !apps.pickedMenuMayBeOpen)
         await apps.picking?.value
         #expect(opened)
+        #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
         #expect(apps.pickMessage == nil)
         #expect(switches.isAllowed[caffeine] == false)
     }

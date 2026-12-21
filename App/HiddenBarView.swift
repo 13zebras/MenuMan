@@ -34,6 +34,8 @@ struct HiddenBarView: View, Equatable {
             }
         }
         .padding(8)
+        // The bar reads the keys itself, and shows its own highlight. A focus ring would mark another entry.
+        .focusEffectDisabled()
     }
 
     @ViewBuilder private var items: some View {

@@ -71,27 +71,35 @@ final class HiddenBar: NSObject {
                         entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
                         message: apps.pickMessage, bar: self,
                     ),
-                    preferences.barClosing,
+                    preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
                 )
             }
-            for await (var view, closing) in states {
+            for await (var view, closing, isPicking, menuIsOpen) in states {
                 guard !Task.isCancelled else { return }
                 // A change in Settings works at once, also for a bar that is open.
                 if closing != self.closing {
                     self.closing = closing
                     watchClicks(closing.onClickElsewhere)
-                    restartTimer()
                 }
+                // While the bar stays open after a pick, Escape belongs to the picked app's menu. That menu is open
+                // a quarter of a second before MenuMan hears of it, so the bar lets go of Escape at the press.
+                escape.set(menuIsOpen ? nil : .escape)
                 // After the shortcut, the first entry is chosen, so that Return opens it at once.
                 view.selection = keyboard ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
                 ) : nil
-                guard content?.rootView != view else { continue }
-                display(view, placement: placement, centeredAt: anchorX)
+                if content?.rootView != view {
+                    display(view, placement: placement, centeredAt: anchorX)
+                } else if keys != nil, !isPicking {
+                    // The bar gave the keyboard to the picked app's menu, and gets it back when the pick is over.
+                    panel.makeKey()
+                }
+                // The bar can open, grow, or come back in front under a pointer that doesn't move.
+                pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
+                restartTimer()
             }
         }
         watchClicks(closing.onClickElsewhere)
-        escape.set(.escape)
         if keyboard { watchKeys() }
     }
 
@@ -108,16 +116,15 @@ final class HiddenBar: NSObject {
         panel.orderFrontRegardless()
         // The app in front stays in front. Only the keys come to the bar.
         if keys != nil { panel.makeKey() }
-        // The bar can open, or grow, under a pointer that doesn't move.
-        pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, frame, false)
-        restartTimer()
     }
 
-    /// The whole time starts again after the pointer leaves the bar, and after each key press in it.
+    /// The whole time starts again after the pointer leaves the bar, after each key press in it, and after a pick.
     private func restartTimer() {
         timer?.cancel()
         timer = nil
-        guard isVisible, !pointerIsInside, let delay = closing.delay else { return }
+        // The time must not end a pick before its menu opens, or take its message away.
+        guard isVisible, !pointerIsInside, let apps, !apps.isPicking, apps.pickMessage == nil,
+              let delay = closing.delay else { return }
         timer = Task {
             guard await (try? Task.sleep(for: delay)) != nil else { return }
             close()
@@ -147,7 +154,8 @@ final class HiddenBar: NSObject {
             panel.orderOut(nil)
             panel.orderFrontRegardless()
         } onOpen: { [weak self] in
-            self?.close()
+            guard let self, closing.onPick else { return }
+            close()
         }
     }
 
