@@ -212,9 +212,14 @@ public final class MenuBarApps {
 
     public func barClosed() {
         barDismissed = true
-        // After the press, the icon stays for its menu. Its closing, a timeout, or the app's exit then ends the pick.
-        if phase == .waiting, owner == nil { cancelPick() }
+        cancelPendingPick()
         pickMessage = nil
+    }
+
+    /// Ends a pick whose icon isn't pressed yet, as when the bar closes or opens another entry.
+    /// After the press, the icon stays for its menu. Its closing, a timeout, or the app's exit then ends the pick.
+    public func cancelPendingPick() {
+        if phase == .waiting, owner == nil { cancelPick() }
     }
 
     public func cancelPick() {
