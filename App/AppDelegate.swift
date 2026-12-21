@@ -73,7 +73,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showMenuBarItem() {
         let menu = NSHostingMenu(rootView: MenuContent(delegate: self))
         NotificationCenter.default.addObserver(
-            hiddenBar, selector: #selector(HiddenBar.close), name: NSMenu.didBeginTrackingNotification, object: menu,
+            hiddenBar, selector: #selector(HiddenBar.ownMenuOpened), name: NSMenu.didBeginTrackingNotification,
+            object: menu,
+        )
+        NotificationCenter.default.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.ownMenuClosed), name: NSMenu.didEndTrackingNotification,
+            object: menu,
         )
         let item = MenuBarItem(menu: menu) { [weak self] event in
             self?.openHiddenBar(event)
@@ -119,7 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        // Closing the bar can end a pick, so clear temporary reveals first.
         let restored = switches.restore()
+        // An open bar holds Escape in every app, also under the alert below.
+        hiddenBar.close()
         apps.cancelPick()
         // A second signal would open a second alert.
         terminationSignal?.cancel()

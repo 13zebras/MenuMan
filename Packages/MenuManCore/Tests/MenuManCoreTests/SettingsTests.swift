@@ -51,6 +51,41 @@ final class SettingsTests {
         return item
     }
 
+    @Test(arguments: [false, true])
+    func `a drop before an app just shown elsewhere uses the next hidden app`(reordering: Bool) throws {
+        let ids = ["a", "b", "c", "d"]
+        let source = FakeSource()
+        source.running = ids.map(app)
+        let store = try FakeStore(tracked(ids))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        let apps = MenuBarApps(switches: switches, source: source, ownBundleID: nil)
+        switches.applyLists()
+        for id in ids.prefix(reordering ? 4 : 3) { switches.move(id, to: .hidden) }
+        var outside = try TrackedApps(data: store.data)
+        outside.setAllowed(true, for: "b")
+        store.data = try outside.data()
+        switches.dropInHidden("d", at: 1, in: apps.hidden)
+        #expect(switches.hidden == ["a", "d", "c"])
+        #expect(switches.isAllowed["b"] == true)
+    }
+
+    @Test(arguments: [false, true])
+    func `a failed move to Visible can be retried even if the switch was off before`(wasOn: Bool) {
+        let store = FakeStore(fixture(caffeine: wasOn))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        store.ignoresWrites = true
+        switches.move(caffeine, to: .visible)
+        #expect(switches.problem == .writeFailed)
+        #expect(switches.isWaitingToShow(caffeine))
+        store.ignoresWrites = false
+        switches.retry()
+        #expect(switches.problem == nil)
+        #expect(!switches.isWaitingToShow(caffeine))
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
     @Test
     func `the hidden bar remembers its style and spacing and falls back for unknown values`() {
         let settings = Preferences(defaults: defaults)
@@ -275,8 +310,9 @@ extension SettingsTests {
         #expect(switches.isShowingEverything == expected)
         #expect(try text(store.data) == text(fixture(caffeine: expected, timer: expected)))
         if lasting {
+            #expect(!switches.isWaitingToShow(caffeine))
             store.ignoresWrites = false
-            switches.setShowingEverything(show)
+            switches.retry()
             #expect(switches.problem == nil)
             #expect(switches.isShowingEverything == show)
             #expect(try text(store.data) == text(fixture(caffeine: show, timer: show)))

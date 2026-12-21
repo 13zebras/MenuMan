@@ -32,8 +32,9 @@ public final class MenuBarSwitches {
 
     private(set) var picked: String?
     public private(set) var isShowingEverything = false
+    @ObservationIgnored private var failedToggle = false
 
-    /// The apps whose switch MenuMan turned off, and turns back on. Saved, so that it survives a crash.
+    /// Switches MenuMan must turn back on, including failed requests to show an app. Survives a crash.
     private var toTurnOn: Set<String> {
         didSet {
             guard toTurnOn != oldValue else { return }
@@ -81,29 +82,35 @@ public final class MenuBarSwitches {
     /// Puts an app in a group, and turns its switch on or off at once. An app that macOS doesn't track yet is hidden
     /// when its first icon appears.
     public func move(_ bundleID: String, to group: Group) {
-        move(bundleID, to: group, before: nil)
+        move(bundleID, to: group, before: [])
+    }
+
+    public func isWaitingToShow(_ bundleID: String) -> Bool {
+        toTurnOn.contains(bundleID) && group(of: bundleID) == .visible
     }
 
     /// The drop offset is a gap in the displayed list, before removing the dragged row.
     public func dropInHidden(_ bundleID: String, at offset: Int, in rows: [MenuBarApp]) {
         guard (0 ... rows.count).contains(offset) else { return }
-        // Deleted apps still have places in the stored list, so use a neighbor, not the row number.
-        let next = offset < rows.count ? rows[offset].id : nil
         if let index = rows.firstIndex(where: { $0.id == bundleID }) {
-            guard offset != index, offset != index + 1, hidden.contains(bundleID) else { return }
-            placeInHidden(bundleID, before: next)
+            guard offset != index, offset != index + 1 else { return }
+            switchesChanged()
+            guard hidden.contains(bundleID) else { return }
+            placeInHidden(bundleID, before: rows[offset...])
         } else {
-            move(bundleID, to: .hidden, before: next)
+            move(bundleID, to: .hidden, before: rows[offset...])
         }
     }
 
-    private func placeInHidden(_ bundleID: String, before next: String?) {
+    private func placeInHidden(_ bundleID: String, before following: ArraySlice<MenuBarApp>) {
         var order = hidden.filter { $0 != bundleID }
-        order.insert(bundleID, at: next.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
+        // Deleted apps still have places in storage, and an outside switch change can remove a neighbor.
+        let index = following.lazy.compactMap { order.firstIndex(of: $0.id) }.first
+        order.insert(bundleID, at: index ?? order.endIndex)
         hidden = order
     }
 
-    private func move(_ bundleID: String, to group: Group, before next: String?) {
+    private func move(_ bundleID: String, to group: Group, before following: ArraySlice<MenuBarApp>) {
         sorted?.insert(bundleID)
         // An outside change may not be reported yet. The lists would undo it otherwise.
         switchesChanged()
@@ -113,11 +120,14 @@ public final class MenuBarSwitches {
         alwaysHidden.removeAll { $0 == bundleID }
         switch group {
         case .visible: break
-        case .hidden: placeInHidden(bundleID, before: next)
+        case .hidden: placeInHidden(bundleID, before: following)
         case .alwaysHidden: alwaysHidden.append(bundleID)
         }
         // Also if it was off before MenuMan touched it: the user asks for it here.
         applyLists(turningOn: group == .visible ? [bundleID] : [])
+        if group == .visible, problem == .writeFailed, isAllowed[bundleID] == false {
+            toTurnOn.insert(bundleID)
+        }
     }
 
     /// Takes these apps as sorted, so that only later ones are new. Does nothing after the first time.
@@ -138,7 +148,18 @@ public final class MenuBarSwitches {
         isShowingEverything = show
         if !show { switchesChanged() }
         applyWithRetry()
-        if problem == .writeFailed { isShowingEverything = !show }
+        if problem == .writeFailed {
+            isShowingEverything = !show
+            failedToggle = true
+        }
+    }
+
+    public func retry() {
+        if failedToggle {
+            setShowingEverything(!isShowingEverything)
+        } else {
+            applyLists()
+        }
     }
 
     /// The lists stay intact. On relaunch there's no active pick, so the lists hide the icon again.
@@ -250,6 +271,7 @@ public final class MenuBarSwitches {
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) -> Void) {
+        failedToggle = false
         do {
             var apps = try TrackedApps(data: store.read())
             let before = apps.isAllowed

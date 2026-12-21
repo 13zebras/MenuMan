@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 
 public struct RunningApp: Sendable {
     public let bundleID: String
@@ -14,7 +15,8 @@ public struct RunningApp: Sendable {
 }
 
 public enum IconEvent: Sendable {
-    case pressing(pid_t)
+    /// The icon is found. The press is sent only after `allow` is called, so that nothing can cancel the pick between.
+    case pressing(pid_t, allow: @MainActor () -> Void = {})
     case accepted
     case opened
     case closed
@@ -86,8 +88,7 @@ public final class WorkspaceApps: AppSource {
             Thread.detachNewThread {
                 defer { events.finish() }
                 for pid in processes {
-                    guard let icon = Self.firstIcon(in: pid) else { continue }
-                    guard Self.isOnScreen(icon) else { return }
+                    guard let icon = Self.firstIcon(in: pid), Self.isOnScreen(icon) else { continue }
                     IconObserver(pid: pid, events: events).press(icon)
                     return
                 }
@@ -124,6 +125,28 @@ public final class WorkspaceApps: AppSource {
         var value: CFTypeRef?
         AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
         return value
+    }
+}
+
+extension AsyncStream<IconEvent>.Continuation {
+    /// Asks the main actor for the press, and waits on this thread for the answer. The main actor never waits for
+    /// this thread, so the wait can't deadlock, and it ends with the pick at the latest.
+    /// - Parameter onCancel: Called when the pick is cancelled, during the wait or later.
+    /// - Returns: False if the pick ended before the answer.
+    func mayPress(_ pid: pid_t, onCancel: @escaping @Sendable () -> Void) -> Bool {
+        let answer = DispatchSemaphore(value: 0)
+        let allowed = OSAllocatedUnfairLock(initialState: false)
+        onTermination = { reason in
+            answer.signal()
+            if case .cancelled = reason { onCancel() }
+        }
+        let asked = yield(.pressing(pid) {
+            allowed.withLock { $0 = true }
+            answer.signal()
+        })
+        guard case .enqueued = asked else { return false }
+        answer.wait()
+        return allowed.withLock { $0 }
     }
 }
 
@@ -170,13 +193,12 @@ private final class IconObserver {
             CFRunLoopRemoveSource(loop, source, .defaultMode)
             withExtendedLifetime((observer, self)) {}
         }
-        events.onTermination = { reason in
-            guard case .cancelled = reason else { return }
+        previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
+        let allowed = events.mayPress(pid) {
             CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
             CFRunLoopWakeUp(loop)
         }
-        previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
-        guard case .enqueued = events.yield(.pressing(pid)) else { return }
+        guard allowed else { return }
         AXUIElementSetMessagingTimeout(icon, 0.25)
         var result = AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
         if result == .actionUnsupported {

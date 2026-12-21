@@ -11,6 +11,7 @@ struct SettingsView: View {
     let loginItem: LoginItem
     let hiddenBarShortcut: GlobalShortcut
     let showEverythingShortcut: GlobalShortcut
+    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -28,7 +29,9 @@ struct SettingsView: View {
         .padding(20)
         .frame(width: 1120, height: 590)
         // After a visit to System Settings, and each time this window opens.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+        .onChange(of: appearsActive, initial: true) {
+            guard appearsActive else { return }
+            apps.refresh()
             loginItem.refresh()
         }
     }
@@ -47,14 +50,14 @@ struct SettingsView: View {
                     Text("Medium").tag(HiddenBarSpacing.medium)
                     Text("Large").tag(HiddenBarSpacing.large)
                 }
-                .disabled(preferences.barStyle != .horizontal)
             }
+            .disabled(preferences.barStyle != .horizontal)
             SettingRow("Hidden bar shortcut", """
             Opens and closes the hidden bar from every app, and other apps don't get this shortcut while \
             \(MenuManApp.name) runs.
             """) {
                 // A shortcut that can't be used isn't saved, so the one that works stays.
-                ShortcutRecorder(shortcut: Binding(
+                ShortcutRecorder(setting: "hidden bar shortcut", shortcut: Binding(
                     get: { preferences.hiddenBarShortcut },
                     set: { if hiddenBarShortcut.set($0) { preferences.hiddenBarShortcut = $0 } },
                 ))
@@ -125,7 +128,7 @@ struct SettingsView: View {
                 Label("Start at login didn't change: \(error)", systemImage: "exclamationmark.triangle.fill")
             }
             SettingRow("Show Everything shortcut", "Shows or hides the icons of apps in Hidden and Always Hidden.") {
-                ShortcutRecorder(shortcut: Binding(
+                ShortcutRecorder(setting: "Show Everything shortcut", shortcut: Binding(
                     get: { preferences.showEverythingShortcut },
                     set: { if showEverythingShortcut.set($0) { preferences.showEverythingShortcut = $0 } },
                 ))
@@ -153,6 +156,7 @@ struct SettingsView: View {
 }
 
 private struct SettingRow<Control: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
     let title: String
     let explanation: String
     let control: Control
@@ -170,6 +174,7 @@ private struct SettingRow<Control: View>: View {
                 Text(explanation).font(.callout).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
+            .opacity(isEnabled ? 1 : 0.5)
             Spacer()
             control.labelsHidden().fixedSize()
         }
@@ -217,7 +222,10 @@ private struct AppLists: View {
                 )
             }
             if let problem = switches.problem {
-                Label(problem.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+                HStack {
+                    Label(problem.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+                    Button("Try Again") { switches.retry() }
+                }
             }
         }
     }
@@ -230,7 +238,7 @@ private struct AppLists: View {
                 HStack {
                     Text(title).font(.headline)
                     Spacer()
-                    Text(rows.count, format: .number).foregroundStyle(.secondary)
+                    Text(rows.count == 1 ? "1 app" : "\(rows.count) apps").foregroundStyle(.secondary)
                 }
                 Text(explanation).font(.callout).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                 Divider()
@@ -251,14 +259,15 @@ private struct AppLists: View {
                         }
                         .overlay(alignment: .top) {
                             if group == .hidden, let insertion {
-                                Rectangle().fill(.tint).frame(height: 2).offset(y: CGFloat(insertion) * rowHeight)
+                                Rectangle().fill(.tint).frame(height: 2)
+                                    .offset(y: max(0, CGFloat(insertion) * rowHeight - 2))
                             }
                         }
                         .dropDestination(for: DraggedApp.self) { items, session in
                             drop(items, into: group, at: offset(session, in: rows), in: rows)
                         }
                         .onDropSessionUpdated { session in
-                            guard group == .hidden else { return }
+                            guard group == .hidden, session.localSession != nil else { return }
                             switch session.phase {
                             case .entering, .active: insertion = offset(session, in: rows)
                             default: insertion = nil
@@ -289,17 +298,20 @@ private struct AppLists: View {
 
     private func row(_ app: MenuBarApp, in rows: [MenuBarApp]) -> some View {
         let off = app.group == .visible && switches.isAllowed[app.id] == false
+        let offLabel = switches.isWaitingToShow(app.id) ? "Still off" : "Off in System Settings"
+        let index = app.group == .hidden ? rows.firstIndex(where: { $0.id == app.id }) : nil
+        let status = [
+            app.isNew ? "New" : nil,
+            off ? offLabel : nil,
+            index.map { "Hidden, \($0 + 1) of \(rows.count)" },
+        ].compactMap(\.self).joined(separator: ", ")
         return HStack {
             HStack {
                 Image(nsImage: app.icon).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
                 Text(app.name).lineLimit(1).help(app.name)
                 Spacer()
-                if app.isNew {
-                    Text("New").font(.caption.bold()).foregroundStyle(.tint)
-                }
-                if off {
-                    Text("Off in System Settings").font(.caption).foregroundStyle(.secondary)
-                }
+                if app.isNew { Text("New").font(.caption.bold()).foregroundStyle(.tint) }
+                if off { Text(offLabel).font(.caption).foregroundStyle(.secondary) }
             }
             .contentShape(Rectangle())
             .draggable(DraggedApp(source: dragSource, bundleID: app.id))
@@ -315,7 +327,7 @@ private struct AppLists: View {
                 if app.group != .alwaysHidden {
                     Button("Move to Always Hidden") { switches.move(app.id, to: .alwaysHidden) }
                 }
-                if app.group == .hidden, let index = rows.firstIndex(where: { $0.id == app.id }) {
+                if let index {
                     Divider()
                     Button("Move Up") { switches.dropInHidden(app.id, at: index - 1, in: rows) }
                         .disabled(index == 0)
@@ -328,8 +340,10 @@ private struct AppLists: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .help("Move \(app.name)")
+            .accessibilityValue(status)
             .fixedSize()
         }
+        .accessibilityElement(children: .contain)
     }
 }
 

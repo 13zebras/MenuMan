@@ -4,6 +4,7 @@ import SwiftUI
 
 /// A button that takes the next key press as the shortcut.
 struct ShortcutRecorder: View {
+    let setting: String
     @Binding var shortcut: Shortcut?
     @State private var monitor: Any?
     private static var stopRecording: (() -> Void)?
@@ -13,8 +14,10 @@ struct ShortcutRecorder: View {
             Button(monitor != nil ? "Press the keys…" : shortcut?.description ?? "Record Shortcut") {
                 if monitor == nil { start() } else { stop() }
             }
+            .accessibilityLabel("Record \(setting)")
+            .accessibilityValue(monitor != nil ? "Press the keys…" : shortcut?.description ?? "Not set")
             if shortcut != nil, monitor == nil {
-                Button("Remove the shortcut", systemImage: "xmark.circle.fill") { shortcut = nil }
+                Button("Remove \(setting)", systemImage: "xmark.circle.fill") { shortcut = nil }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
             }

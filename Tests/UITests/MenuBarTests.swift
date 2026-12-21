@@ -29,7 +29,7 @@ final class MenuBarTests: XCTestCase {
     @MainActor
     func testRepeatedDragsBetweenSettingsLists() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-startAtLoginWasSetUp", "YES"]
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-alwaysHiddenApps", "()"]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
@@ -41,7 +41,8 @@ final class MenuBarTests: XCTestCase {
         let lists = window.scrollViews
         let name = "Test Icon"
         try XCTSkipUnless(lists["Visible"].staticTexts[name].isHittable, "Needs the visible test app on VM 1")
-        try XCTSkipIf(lists["Visible"].staticTexts["Off in System Settings"].exists)
+        let status = lists["Visible"].menuButtons["Move Test Icon"].value as? String
+        try XCTSkipIf(status?.contains("Off in System Settings") == true, "Test Icon is off in System Settings")
         let center = CGVector(dx: 0.5, dy: 0.5)
         for title in ["Hidden", "Always Hidden", "Visible"] {
             let target = lists[title]

@@ -10,7 +10,7 @@ private let snitch = "at.obdev.littlesnitch"
 @MainActor
 final class MenuBarAppsTests {
     private let store = FakeStore(fixture())
-    private let source = FakeSource()
+    let source = FakeSource()
     private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
     private let defaults: UserDefaults
 
@@ -24,7 +24,7 @@ final class MenuBarAppsTests {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func launch() async -> (MenuBarApps, MenuBarSwitches) {
+    func launch() async -> (MenuBarApps, MenuBarSwitches) {
         let switches = MenuBarSwitches(store: store, defaults: defaults)
         let apps = MenuBarApps(switches: switches, source: source, ownBundleID: own, launchTime: .zero)
         switches.applyLists()
