@@ -70,7 +70,7 @@ final class HiddenBarClosingTests: XCTestCase {
         XCTAssertTrue(bar.waitForNonExistence(timeout: 12))
     }
 
-    /// Needs a running app whose menu bar icon opens a menu on a press. VM 2 has `build/test-apps/PickMenu.app`.
+    /// Needs a running app whose menu bar icon opens a menu on a press. The VMs have `build/test-apps/PickMenu.app`.
     @MainActor
     func testTheBarStaysOpenAfterAPickAndItsTimeWaits() throws {
         let pickMenu = "com.13zebras.test.PickMenu"
@@ -101,9 +101,11 @@ final class HiddenBarClosingTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         let message = app.staticTexts["TextEdit isn’t running."].firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 3))
-        XCTAssertFalse(message.waitForNonExistence(timeout: 8), "The time doesn't close the bar under a message")
+        XCTAssertFalse(message.waitForNonExistence(timeout: 3), "The time starts in full at the message")
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "And closes the bar under a message that ends a pick")
 
-        app.typeKey(.upArrow, modifierFlags: [])
+        app.typeKey("b", modifierFlags: [.control, .option])
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
         app.typeKey(.return, modifierFlags: [])
         sleep(8)
         XCTAssertGreaterThan(menuEntry.frame.width, 0, "Return opens the menu, and the time doesn't close it")
