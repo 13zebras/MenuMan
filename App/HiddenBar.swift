@@ -20,6 +20,8 @@ final class HiddenBar: NSObject {
     private weak var apps: MenuBarApps?
     private var keys: Any?
     private var dismissalClick: Int64?
+    /// When the press came that `dismissalClick` belongs to.
+    private var dismissalTime: TimeInterval = 0
 
     var isVisible: Bool { updates != nil }
 
@@ -124,12 +126,18 @@ final class HiddenBar: NSObject {
         return dismissalClick == mouseUp.cgEvent?.getIntegerValueField(.mouseEventNumber)
     }
 
+    /// Made-up clicks, such as those of a UI test, all have the number 0, so only the time tells a later press from
+    /// the one that closed the bar. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were measured.
+    func forgetDismissal(before press: NSEvent) {
+        if dismissalClick == 0, abs(press.timestamp - dismissalTime) > 0.1 { dismissalClick = nil }
+    }
+
     private func watchClicks() {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
             guard let self, event.window !== panel else { return }
-            // Only such a click can ask for the bar again. A number that is kept for any other click could match a
-            // later click on MenuMan's icon, since made-up clicks all have the number 0.
+            // Only such a click can ask for the bar again.
+            dismissalTime = event.timestamp
             let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
                 && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
             dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
