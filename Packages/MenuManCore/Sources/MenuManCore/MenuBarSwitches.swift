@@ -27,12 +27,13 @@ public final class MenuBarSwitches {
         didSet { defaults.set(sorted?.sorted(), forKey: Keys.sorted) }
     }
 
-    /// Why the switches don't match the lists, or nil if they do.
-    public private(set) var problem: SwitchProblem?
+    /// A background refresh can fix the switches without retrying a toggle that rolled back.
+    public var problem: SwitchProblem? { updateProblem ?? (failedToggle ? .writeFailed : nil) }
+    private var updateProblem: SwitchProblem?
+    private var failedToggle = false
 
     private(set) var picked: String?
     public private(set) var isShowingEverything = false
-    @ObservationIgnored private var failedToggle = false
 
     /// An explicit request to show an app can fail even when MenuMan never hid it.
     private var waitingToShow: Set<String> = []
@@ -119,6 +120,7 @@ public final class MenuBarSwitches {
         // An outside change may not be reported yet. The lists would undo it otherwise.
         switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
+        failedToggle = false
         if picked == bundleID { picked = nil }
         if group != .hidden { hidden.removeAll { $0 == bundleID } }
         alwaysHidden.removeAll { $0 == bundleID }
@@ -129,7 +131,7 @@ public final class MenuBarSwitches {
         }
         // Also if it was off before MenuMan touched it: the user asks for it here.
         applyLists(turningOn: group == .visible ? [bundleID] : [])
-        if group == .visible, problem == .writeFailed, isAllowed[bundleID] == false {
+        if group == .visible, updateProblem == .writeFailed, isAllowed[bundleID] == false {
             waitingToShow.insert(bundleID)
         }
     }
@@ -147,14 +149,16 @@ public final class MenuBarSwitches {
 
     public func setShowingEverything(_ show: Bool) {
         guard show != isShowingEverything else { return }
+        failedToggle = false
         // Catch a pending switch-on before revealing apps, but never undo a pending switch-off on the way out.
         if show { switchesChanged() }
         isShowingEverything = show
         if !show { switchesChanged() }
         applyWithRetry()
-        if problem == .writeFailed {
+        if updateProblem == .writeFailed {
             isShowingEverything = !show
             failedToggle = true
+            updateProblem = nil
         }
     }
 
@@ -170,10 +174,11 @@ public final class MenuBarSwitches {
     func showForPick(_ id: String) -> Bool {
         endPick()
         switchesChanged()
-        guard group(of: id) == .hidden, isAllowed[id] != nil, problem == nil else { return false }
+        guard group(of: id) == .hidden, isAllowed[id] != nil, updateProblem == nil else { return false }
+        failedToggle = false
         picked = id
         applyLists()
-        guard problem == nil, isAllowed[id] == true, picked == id else {
+        guard updateProblem == nil, isAllowed[id] == true, picked == id else {
             endPick()
             return false
         }
@@ -190,7 +195,7 @@ public final class MenuBarSwitches {
     private func applyWithRetry() {
         applyLists()
         // Another writer can overwrite a whole batch of switches.
-        if problem == .writeFailed { applyLists() }
+        if updateProblem == .writeFailed { applyLists() }
     }
 
     private func applyLists(turningOn bundleIDs: Set<String>) {
@@ -200,7 +205,7 @@ public final class MenuBarSwitches {
             applyVisibility(in: &apps)
         }
         // Something else may have changed a switch during the update.
-        if problem == nil { switchesChanged() }
+        if updateProblem == nil { switchesChanged() }
     }
 
     /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
@@ -213,6 +218,7 @@ public final class MenuBarSwitches {
     /// - Returns: False if that failed. `problem` says why.
     public func restore() -> Bool {
         // No need to hide a picked app first. Its original switch is already recorded.
+        failedToggle = false
         isShowingEverything = false
         picked = nil
         // Otherwise the change made here would hide the apps again.
@@ -225,12 +231,12 @@ public final class MenuBarSwitches {
                 apps.setAllowed(false, for: id)
             }
         }
-        return problem == nil
+        return updateProblem == nil
     }
 
     private func switchesChanged() {
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
-        if problem == nil || problem == .writeFailed,
+        if updateProblem == nil || updateProblem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed { return }
         update { apps in
             if let picked, apps.isAllowed[picked] != true {
@@ -275,7 +281,6 @@ public final class MenuBarSwitches {
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) -> Void) {
-        failedToggle = false
         do {
             var apps = try TrackedApps(data: store.read())
             let before = apps.isAllowed
@@ -284,7 +289,7 @@ public final class MenuBarSwitches {
             let wanted = apps.isAllowed
             guard wanted != before else {
                 forgetRestored(before)
-                problem = nil
+                updateProblem = nil
                 return
             }
             let saved = Result { try store.write(apps.data()) }
@@ -296,11 +301,11 @@ public final class MenuBarSwitches {
             try saved.get()
             guard changed.allSatisfy({ now[$0.key] == $0.value }) else { throw SwitchProblem.writeFailed }
             log.notice("Switches changed: \(changed, privacy: .public)")
-            problem = nil
+            updateProblem = nil
         } catch {
             let problem = error as? SwitchProblem ?? .writeFailed
             log.error("\(problem.localizedDescription, privacy: .public)")
-            self.problem = problem
+            updateProblem = problem
         }
     }
 

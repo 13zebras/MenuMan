@@ -90,6 +90,30 @@ final class PermissionsTests {
     }
 
     @Test
+    func `outside changes and regained access keep a failed toggle available for retry`() async {
+        Permission.allCases.forEach(give)
+        await check()
+        switches.move(caffeine, to: .hidden)
+        store.ignoresWrites = true
+        switches.setShowingEverything(true)
+        #expect(switches.problem == .writeFailed)
+        store.ignoresWrites = false
+        store.changeOutside(fixture(caffeine: false, timer: false))
+        #expect(switches.problem == .writeFailed)
+        #expect(switches.isAllowed[timer] == false)
+        store.problem = .noAccess
+        await check()
+        #expect(switches.problem == .noAccess)
+        give(.controlCenterFolder)
+        await check()
+        #expect(switches.problem == .writeFailed)
+        switches.retry()
+        #expect(switches.problem == nil)
+        #expect(switches.isShowingEverything)
+        #expect(switches.isAllowed == [caffeine: true, timer: false])
+    }
+
+    @Test
     func `a check without a change leaves the switches and the list alone`() async {
         Permission.allCases.forEach(give)
         await check()
