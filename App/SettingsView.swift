@@ -45,6 +45,30 @@ struct SettingsView: View {
                     systemImage: "exclamationmark.triangle.fill",
                 )
             }
+            Group {
+                Toggle(isOn: $preferences.barClosing.onPick) {
+                    Text("Close when an app is picked")
+                    Text("Closes the hidden bar when the menu of the app that you picked opens.")
+                }
+                Toggle(isOn: $preferences.barClosing.onClickElsewhere) {
+                    Text("Close on a click elsewhere")
+                    Text("Closes the hidden bar when you click outside it.")
+                }
+                Toggle(isOn: $preferences.barClosing.afterSeconds) {
+                    Text("Close after a time")
+                    Text("Closes the hidden bar after the seconds below, unless the pointer is over it.")
+                }
+                Stepper(value: $preferences.barClosing.seconds, in: HiddenBarClosing.secondsRange) {
+                    Text("Seconds: \(preferences.barClosing.seconds)")
+                    Text("Sets how long the hidden bar stays open.")
+                }
+                .disabled(!preferences.barClosing.afterSeconds)
+            }
+            .disabled(preferences.barClosing.onlyByUser)
+            Toggle(isOn: $preferences.barClosing.onlyByUser) {
+                Text("Close only when you close it")
+                Text("Keeps the hidden bar open until you press Escape, or repeat the action that opened it.")
+            }
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
                 Text("Start at login")
                 Text("Opens \(MenuManApp.name) when you log in to your Mac.")

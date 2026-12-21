@@ -42,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(checkPermissions), name: NSMenu.didBeginTrackingNotification, object: nil,
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.closeIfLeftBehind),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil,
+        )
         NotificationCenter.default.addObserver(
             hiddenBar, selector: #selector(HiddenBar.close), name: NSApplication.didChangeScreenParametersNotification,
             object: nil,
