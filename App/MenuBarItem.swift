@@ -5,12 +5,12 @@ import MenuManCore
 final class MenuBarItem: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu: NSMenu
-    private let onLeftClick: () -> Void
+    private let onLeftClick: (NSEvent) -> Void
 
     var window: NSWindow? { item.button?.window }
 
     /// - Parameter menu: Opens with a right click, a Control-click, the keyboard, or VoiceOver.
-    init(menu: NSMenu, onLeftClick: @escaping () -> Void) {
+    init(menu: NSMenu, onLeftClick: @escaping (NSEvent) -> Void) {
         self.menu = menu
         self.onLeftClick = onLeftClick
         super.init()
@@ -38,7 +38,7 @@ final class MenuBarItem: NSObject {
            !event.modifierFlags.contains(.control),
            ProcessInfo.processInfo.systemUptime - event.timestamp < 1, pointerIsInMenuBar
         {
-            onLeftClick()
+            onLeftClick(event)
             return
         }
         // With a menu set, every click would open it. `performClick` returns when the menu is closed.
@@ -51,13 +51,8 @@ final class MenuBarItem: NSObject {
     private var pointerIsInMenuBar: Bool {
         let pointer = NSEvent.mouseLocation
         return NSScreen.screens.contains { screen in
-            let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
-            // It is 0 for a menu bar that hides itself. 50 points is more than any menu bar, also with a notch.
-            let height = menuBar > 0 ? menuBar : 50
-            let top = NSRect(
-                x: screen.frame.minX, y: screen.frame.maxY - height, width: screen.frame.width, height: height,
-            )
-            return NSMouseInRect(pointer, top, false)
+            let bar = HiddenBarPlacement.menuBarFrame(screen: screen.frame, visibleFrame: screen.visibleFrame)
+            return NSMouseInRect(pointer, bar, false)
         }
     }
 }

@@ -60,8 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMenuBarItem() {
-        let item = MenuBarItem(menu: NSHostingMenu(rootView: MenuContent(delegate: self))) { [weak self] in
-            self?.openHiddenBar()
+        let menu = NSHostingMenu(rootView: MenuContent(delegate: self))
+        NotificationCenter.default.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.close), name: NSMenu.didBeginTrackingNotification, object: menu,
+        )
+        let item = MenuBarItem(menu: menu) { [weak self] event in
+            self?.openHiddenBar(event)
         }
         menuBarItem = item
         Task {
@@ -76,25 +80,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func openHiddenBar() {
+    /// - Parameter event: The click on MenuMan's icon. The shortcut has none.
+    func openHiddenBar(_ event: NSEvent? = nil) {
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) else { return }
         // A copy of the status item on another display needn't share its window's coordinates.
         let frame = menuBarItem?.window?.frame
         let anchor = frame.flatMap { NSMouseInRect(pointer, $0, false) ? $0.midX : nil } ?? pointer.x
-        toggleHiddenBar(on: screen, centeredAt: anchor)
+        toggleHiddenBar(on: screen, centeredAt: anchor, click: event)
     }
 
-    func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat) {
+    func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat, click: NSEvent? = nil) {
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
+        if let click, hiddenBar.dismissedByClick(click) { return }
         if hiddenBar.isVisible {
             hiddenBar.close()
         } else {
-            hiddenBar.show(
-                on: screen, centeredAt: anchorX, apps: apps, preferences: preferences,
-                statusWindow: menuBarItem?.window,
-            )
+            hiddenBar.show(on: screen, centeredAt: anchorX, apps: apps, preferences: preferences)
         }
     }
 

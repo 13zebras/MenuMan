@@ -4,9 +4,10 @@ import Testing
 
 struct HiddenBarPlacementTests {
     @Test
-    func `the list drops from the icon below the notch even with an auto-hidden menu bar`() {
+    func `the list drops from the icon below a notch taller than the menu bar`() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
-        let placement = HiddenBarPlacement(screen: screen, visibleFrame: screen, safeTop: 38, menuBarHeight: 24)
+        let visible = CGRect(x: 0, y: 0, width: 1512, height: 958)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 38)
         let frame = placement.frame(for: CGSize(width: 240, height: 180), centeredAt: 900)
         #expect(frame.midX == 900)
         #expect(frame.maxY == 938)
@@ -16,7 +17,7 @@ struct HiddenBarPlacementTests {
     func `both edges respect the external screen and a Dock on the left`(origin: CGPoint) {
         let screen = CGRect(origin: origin, size: CGSize(width: 1920, height: 1080))
         let visible = CGRect(x: origin.x + 60, y: origin.y, width: 1860, height: 1050)
-        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 0, menuBarHeight: 24)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 0)
         let size = CGSize(width: 280, height: 40)
         let left = placement.frame(for: size, centeredAt: screen.minX)
         let right = placement.frame(for: size, centeredAt: screen.maxX)
@@ -31,8 +32,18 @@ struct HiddenBarPlacementTests {
     func `oversized content leaves room for the auto-hidden menu bar and the bottom Dock`() {
         let screen = CGRect(x: 0, y: 0, width: 1024, height: 768)
         let visible = CGRect(x: 0, y: 60, width: 1024, height: 708)
-        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 0, menuBarHeight: 24)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 0)
         let frame = placement.frame(for: CGSize(width: 2000, height: 2000), centeredAt: 900)
-        #expect(frame == CGRect(x: 6, y: 66, width: 1012, height: 672))
+        #expect(frame == CGRect(x: 6, y: 66, width: 1012, height: 646))
+    }
+
+    @Test(arguments: [0, 24, 33, 38])
+    func `the panel clears the entire menu bar used for hit testing`(inset: CGFloat) {
+        let screen = CGRect(x: -1440, y: -900, width: 1440, height: 900)
+        let visible = CGRect(x: -1440, y: -900, width: 1440, height: 900 - inset)
+        let bar = HiddenBarPlacement.menuBarFrame(screen: screen, visibleFrame: visible)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 0)
+        #expect(bar.height == (inset == 0 ? 50 : inset))
+        #expect(placement.bounds.maxY == bar.minY - 6)
     }
 }
