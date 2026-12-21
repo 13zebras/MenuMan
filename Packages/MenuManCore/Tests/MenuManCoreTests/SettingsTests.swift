@@ -87,6 +87,18 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
     }
 
+    /// A value from a launch argument, as the UI tests give, would otherwise become a saved setting.
+    @Test
+    func `reading the settings saves nothing`() throws {
+        final class WriteCounter: UserDefaults {
+            var writes = 0
+            override func set(_: Any?, forKey _: String) { writes += 1 }
+        }
+        let counter = try #require(WriteCounter(suiteName: folder.appending(path: "counter").path))
+        _ = Preferences(defaults: counter)
+        #expect(counter.writes == 0)
+    }
+
     @Test
     func `start at login is on after the first launch, and stays off once it is turned off`() {
         let item = launch()
