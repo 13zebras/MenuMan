@@ -64,3 +64,37 @@ public struct Shortcut: Equatable, Sendable {
         self.init(keyCode: keyCode, modifiers: NSEvent.ModifierFlags(rawValue: modifiers), characters: key)
     }
 }
+
+/// For a settings file, with the modifiers by name.
+extension Shortcut: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case keyCode, modifiers, key
+    }
+
+    private static let modifierNames: [(NSEvent.ModifierFlags, String)] = [
+        (.control, "control"), (.option, "option"), (.shift, "shift"), (.command, "command"),
+    ]
+
+    public init(from decoder: any Decoder) throws {
+        let file = try decoder.container(keyedBy: CodingKeys.self)
+        let names = try file.decode([String].self, forKey: .modifiers)
+        let modifiers = try names.map { name in
+            guard let modifier = Self.modifierNames.first(where: { $0.1 == name })?.0 else {
+                throw SettingsFileError("“\(name)” is no modifier key of a shortcut.")
+            }
+            return modifier
+        }
+        guard let shortcut = try Shortcut(
+            keyCode: file.decode(UInt16.self, forKey: .keyCode), modifiers: NSEvent.ModifierFlags(modifiers),
+            characters: file.decode(String.self, forKey: .key),
+        ) else { throw SettingsFileError("A shortcut in the file can’t be used as a shortcut.") }
+        self = shortcut
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var file = encoder.container(keyedBy: CodingKeys.self)
+        try file.encode(keyCode, forKey: .keyCode)
+        try file.encode(Self.modifierNames.filter { modifiers.contains($0.0) }.map(\.1), forKey: .modifiers)
+        try file.encode(key, forKey: .key)
+    }
+}

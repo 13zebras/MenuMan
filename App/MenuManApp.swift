@@ -10,6 +10,7 @@ struct MenuManApp: App {
                 apps: delegate.apps, switches: delegate.switches,
                 preferences: delegate.preferences, loginItem: delegate.loginItem,
                 hiddenBarShortcut: delegate.hiddenBarShortcut,
+                exportSettings: delegate.exportSettings, importSettings: delegate.importSettings,
             )
         }
     }

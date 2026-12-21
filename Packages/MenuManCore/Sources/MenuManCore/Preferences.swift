@@ -1,11 +1,11 @@
 import Foundation
 import Observation
 
-public enum HiddenBarStyle: String, Sendable {
+public enum HiddenBarStyle: String, Codable, Sendable {
     case vertical, horizontal
 }
 
-public enum HiddenBarSpacing: String, Sendable {
+public enum HiddenBarSpacing: String, Codable, Sendable {
     case small, medium, large
 
     public var points: CGFloat {

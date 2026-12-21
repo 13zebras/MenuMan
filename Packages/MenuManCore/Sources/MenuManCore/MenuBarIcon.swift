@@ -1,7 +1,7 @@
 import AppKit
 
 /// The styles of MenuMan's own icon. To add one, add a case here, and its symbol below.
-public enum MenuBarIcon: String, CaseIterable, Sendable {
+public enum MenuBarIcon: String, CaseIterable, Codable, Sendable {
     case chevron, dot, ellipsis
 
     /// Drawn on the icon's top right corner.

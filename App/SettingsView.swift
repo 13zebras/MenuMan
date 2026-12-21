@@ -10,6 +10,8 @@ struct SettingsView: View {
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
     let hiddenBarShortcut: GlobalShortcut
+    let exportSettings: () -> Void
+    let importSettings: () -> Void
     @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
@@ -131,6 +133,15 @@ struct SettingsView: View {
             if let error = loginItem.error {
                 Label("Start at login didn't change: \(error)", systemImage: "exclamationmark.triangle.fill")
             }
+            SettingRow(
+                "Settings file",
+                "Export saves the lists and every setting to a file, and Import replaces them with those of a file.",
+            ) {
+                HStack {
+                    Button("Export…", action: exportSettings)
+                    Button("Import…", action: importSettings)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -185,7 +196,7 @@ private struct AppLists: View {
                 )
                 column(
                     "Hidden", "Drag apps up or down to set the order in the hidden bar.",
-                    group: .hidden, rows: apps.hidden,
+                    group: .hidden, rows: apps.hiddenList,
                 )
                 column(
                     "Always Hidden", "These apps stay out of the menu bar and the hidden bar.",
@@ -280,6 +291,7 @@ private struct AppLists: View {
         let status = [
             app.isNew ? "New" : nil,
             off ? offLabel : nil,
+            app.isInstalled ? nil : "Not installed",
             index.map { "Hidden, \($0 + 1) of \(rows.count)" },
         ].compactMap(\.self).joined(separator: ", ")
         return HStack {
@@ -289,6 +301,7 @@ private struct AppLists: View {
                 Spacer()
                 if app.isNew { Text("New").font(.caption.bold()).foregroundStyle(.tint) }
                 if off { Text(offLabel).font(.caption).foregroundStyle(.secondary) }
+                if !app.isInstalled { Text("Not installed").font(.caption).foregroundStyle(.secondary) }
             }
             .contentShape(Rectangle())
             .draggable(DraggedApp(source: dragSource, bundleID: app.id))

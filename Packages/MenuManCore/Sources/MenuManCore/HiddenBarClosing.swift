@@ -66,3 +66,29 @@ public struct HiddenBarClosing: Equatable, Sendable {
         seconds = Self.inRange(dictionary?["seconds"] as? Int ?? seconds)
     }
 }
+
+/// For a settings file. It holds the three as they are kept under `onlyByUser`, so that they come back with it off.
+extension HiddenBarClosing: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case pick = "onPick", clickElsewhere = "onClickElsewhere", timer = "afterSeconds", onlyByUser, seconds
+    }
+
+    /// Unlike saved values, values that make no sense are an error here: a file must not change into something else.
+    public init(from decoder: any Decoder) throws {
+        let file = try decoder.container(keyedBy: CodingKeys.self)
+        pick = try file.decodeIfPresent(Bool.self, forKey: .pick) ?? pick
+        clickElsewhere = try file.decodeIfPresent(Bool.self, forKey: .clickElsewhere) ?? clickElsewhere
+        timer = try file.decodeIfPresent(Bool.self, forKey: .timer) ?? timer
+        onlyByUser = try file.decodeIfPresent(Bool.self, forKey: .onlyByUser) ?? onlyByUser
+        let seconds = try file.decodeIfPresent(Int.self, forKey: .seconds) ?? seconds
+        guard pick || clickElsewhere || timer else {
+            throw SettingsFileError("One of “onPick”, “onClickElsewhere”, and “afterSeconds” must be true.")
+        }
+        guard Self.secondsRange.contains(seconds) else {
+            throw SettingsFileError(
+                "“seconds” must be from \(Self.secondsRange.lowerBound) to \(Self.secondsRange.upperBound).",
+            )
+        }
+        self.seconds = seconds
+    }
+}

@@ -119,6 +119,21 @@ public final class MenuBarSwitches {
         }
     }
 
+    /// Replaces both lists at once, for an import. An app that leaves them is turned on, as a move to Visible does.
+    public func setLists(hidden newHidden: [String], alwaysHidden newAlwaysHidden: [String]) {
+        let listed = Set(newHidden + newAlwaysHidden)
+        let removed = Set(hidden + alwaysHidden).subtracting(listed)
+        // A pick belongs to the old lists. Its icon is hidden below, if the app is still in a list.
+        picked = nil
+        sorted?.formUnion(listed)
+        hidden = newHidden
+        alwaysHidden = newAlwaysHidden
+        applyLists(turningOn: removed)
+        if problem == .writeFailed {
+            toTurnOn.formUnion(removed.filter { isAllowed[$0] == false })
+        }
+    }
+
     /// Takes these apps as sorted, so that only later ones are new. Does nothing after the first time.
     func startSorting(with bundleIDs: [String]) {
         if sorted == nil { sorted = Set(bundleIDs) }

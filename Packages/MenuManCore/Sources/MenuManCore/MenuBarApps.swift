@@ -1,19 +1,26 @@
 import AppKit
 import Observation
 import os
+import UniformTypeIdentifiers
 
 public struct MenuBarApp: Identifiable, Equatable, Sendable {
     /// The bundle ID.
     public let id: String
+    /// The bundle ID for an app that isn't installed.
     public let name: String
-    public let url: URL
+    /// Nil for an app in Hidden or Always Hidden that isn't on this Mac, such as one from an imported file.
+    public let url: URL?
     /// A visible app can still be off, if it was turned off in System Settings. `MenuBarSwitches.isAllowed` tells.
     public let group: MenuBarSwitches.Group
     public let isRunning: Bool
     /// Whether it appeared after MenuMan's first complete list, and hasn't been sorted since.
     public let isNew: Bool
 
-    public var icon: NSImage { NSWorkspace.shared.icon(forFile: url.path) }
+    public var isInstalled: Bool { url != nil }
+
+    public var icon: NSImage {
+        url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle)
+    }
 }
 
 /// Lists the apps that have menu bar icons: those that macOS has a switch for, and those that Accessibility finds.
@@ -63,7 +70,7 @@ public final class MenuBarApps {
         }
     }
 
-    /// Sorted by name.
+    /// Sorted by name. An app in Hidden or Always Hidden is listed even if it isn't installed.
     public var all: [MenuBarApp] {
         let runningURLs = runningURLs
         return apps(in: bundleIDs(runningURLs), runningURLs: runningURLs).sorted {
@@ -72,8 +79,13 @@ public final class MenuBarApps {
         }
     }
 
-    /// Installed apps in the order of the Hidden list, even when they aren't running.
+    /// Installed apps in the order of the Hidden list, even when they aren't running. For the hidden bar.
     public var hidden: [MenuBarApp] {
+        hiddenList.filter(\.isInstalled)
+    }
+
+    /// The whole Hidden list in its order, with the apps that aren't installed. For Settings.
+    public var hiddenList: [MenuBarApp] {
         apps(in: switches.hidden, runningURLs: runningURLs)
     }
 
@@ -234,14 +246,16 @@ public final class MenuBarApps {
 
     private func apps(in bundleIDs: some Sequence<String>, runningURLs: [String: URL]) -> [MenuBarApp] {
         bundleIDs.compactMap { bundleID in
-            guard bundleID != ownBundleID, let url = url(of: bundleID, runningURLs) else { return nil }
-            let name = FileManager.default.displayName(atPath: url.path)
+            let url = url(of: bundleID, runningURLs), group = switches.group(of: bundleID)
+            // Only a list keeps an app that isn't installed. The switch alone is what macOS keeps of a deleted app.
+            guard bundleID != ownBundleID, url != nil || group != .visible else { return nil }
+            let name = url.map { FileManager.default.displayName(atPath: $0.path) } ?? bundleID
             return MenuBarApp(
                 id: bundleID,
                 // Finder can be set to show the extension.
                 name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
                 url: url,
-                group: switches.group(of: bundleID),
+                group: group,
                 isRunning: runningURLs[bundleID] != nil,
                 isNew: isNew(bundleID),
             )

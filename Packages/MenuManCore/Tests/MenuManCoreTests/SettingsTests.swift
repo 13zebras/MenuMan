@@ -4,7 +4,7 @@ import ServiceManagement
 import Testing
 
 @MainActor
-private final class FakeLoginItemService: LoginItemService {
+final class FakeLoginItemService: LoginItemService {
     var status = SMAppService.Status.notFound
     var failure: CocoaError?
     private(set) var registrations = 0
