@@ -6,9 +6,7 @@ import os
 @MainActor
 @Observable
 public final class MenuBarSwitches {
-    public enum Group: CaseIterable, Sendable {
-        case visible, hidden, alwaysHidden
-    }
+    public enum Group: CaseIterable, Sendable { case visible, hidden, alwaysHidden }
 
     /// Whether each app's switch is on, by bundle ID. Holds every app that macOS tracks.
     public private(set) var isAllowed: [String: Bool] = [:]
@@ -152,7 +150,7 @@ extension MenuBarSwitches {
         switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
         failedToggle = false
-        if picked == bundleID { picked = nil }
+        if picked == bundleID { clearPick() }
         if group != .hidden { hidden.removeAll { $0 == bundleID } }
         alwaysHidden.removeAll { $0 == bundleID }
         switch group {
@@ -222,8 +220,14 @@ extension MenuBarSwitches {
     func endPick() {
         guard picked != nil else { return }
         switchesChanged()
-        picked = nil
+        clearPick()
         applyWithRetry()
+    }
+
+    private func clearPick() {
+        picked = nil
+        matches = conditions.matches(showRules, keeping: matches, now: .now)
+        dismissed.formIntersection(matches.keys)
     }
 
     private func applyWithRetry() {
@@ -251,10 +255,8 @@ extension MenuBarSwitches {
         toTurnOff = toTurnOff.filter { group(of: $0) != .visible }
         guard !toTurnOn.isEmpty || !toTurnOff.isEmpty else { return true }
         update { apps in
-            turnOn(toTurnOn, in: &apps)
-            for id in toTurnOff {
-                apps.setAllowed(false, for: id)
-            }
+            for id in toTurnOn { apps.setAllowed(true, for: id) }
+            for id in toTurnOff { apps.setAllowed(false, for: id) }
         }
         return updateProblem == nil
     }
@@ -267,7 +269,7 @@ extension MenuBarSwitches {
             if let picked, apps.isAllowed[picked] != true {
                 // Respect an outside switch-off, even when we quit.
                 if apps.isAllowed[picked] == false { toTurnOn.remove(picked) }
-                self.picked = nil
+                clearPick()
             }
             // An app without an earlier record is new, not turned on by someone.
             hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
@@ -281,7 +283,9 @@ extension MenuBarSwitches {
 
     private func applyVisibility(in apps: inout TrackedApps) {
         let listed = Set(hidden + alwaysHidden)
-        turnOn(toTurnOn.union(waitingToShow).subtracting(listed), in: &apps)
+        for id in toTurnOn.union(waitingToShow).subtracting(listed) {
+            apps.setAllowed(true, for: id)
+        }
         let current = apps.isAllowed
         for id in listed {
             guard let allowed = current[id] else { continue }
@@ -298,12 +302,6 @@ extension MenuBarSwitches {
         }
         // Save before the switches change, so a crash can't lose the original state.
         defaults.synchronize()
-    }
-
-    private func turnOn(_ bundleIDs: Set<String>, in apps: inout TrackedApps) {
-        for bundleID in bundleIDs {
-            apps.setAllowed(true, for: bundleID)
-        }
     }
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
@@ -360,6 +358,12 @@ public extension MenuBarSwitches {
     func updateRules(_ conditions: RuleConditions, now: Date = .now, resuming: Bool = false) {
         self.conditions = conditions
         let next = conditions.matches(showRules, keeping: matches, now: now)
+        // Moving another icon can shift the target of the press. Only expire dismissals until the pick ends.
+        if picked != nil {
+            for id in dismissed where next[id] == nil { matches[id] = nil }
+            dismissed.formIntersection(next.keys)
+            return
+        }
         dismissed.formIntersection(next.keys)
         if resuming {
             matches = next
@@ -385,15 +389,12 @@ public extension MenuBarSwitches {
         let listed = Set(newHidden + newAlwaysHidden)
         let removed = Set(hidden + alwaysHidden).subtracting(listed)
         failedToggle = false
-        // A pick belongs to the old lists. Its icon is hidden below, if the app is still in a list.
-        picked = nil
         sorted?.formUnion(listed)
         waitingToShow.subtract(listed)
         hidden = newHidden
         alwaysHidden = newAlwaysHidden
         showRules = rules.filter { hidden.contains($0.key) }
-        matches = conditions.matches(showRules, keeping: matches, now: .now)
-        dismissed.formIntersection(matches.keys)
+        clearPick()
         showOrWait(removed)
     }
 }

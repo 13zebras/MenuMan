@@ -107,8 +107,8 @@ extension SettingsFileTests {
         try install.expectStored(caffeine: false, timer: true)
     }
 
-    @Test(arguments: [true, false])
-    func `a switch-off dismisses a rule through refreshes and a pick`(reported: Bool) throws {
+    @Test(arguments: [true, false], [true, false])
+    func `a switch-off dismisses a rule through refreshes and a pick`(reported: Bool, picking: Bool) throws {
         let install = try install(), switches = install.switches
         hideWithFrontRule(switches)
         switches.updateRules(front)
@@ -121,8 +121,11 @@ extension SettingsFileTests {
         #expect(switches.showForPick(caffeine))
         switches.endPick()
         try install.expectStored(caffeine: false, timer: true)
+        // The dismissal ends even if the app leaves the front and comes back during a pick.
+        if picking { #expect(switches.showForPick(caffeine)) }
         switches.updateRules(running)
         switches.updateRules(front)
+        if picking { switches.endPick() }
         try install.expectStored(caffeine: true, timer: true)
         #expect(switches.restore())
         try install.expectStored(caffeine: false, timer: true)

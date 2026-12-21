@@ -207,6 +207,13 @@ final class SettingsFileTests {
     }
 
     @Test
+    func `an app that isn't installed shows its whole bundle ID, also one that ends in ".app"`() throws {
+        let install = try install()
+        for id in ["com.example", "com.example.app", caffeine] { install.switches.move(id, to: .hidden) }
+        #expect(install.apps.hiddenList.map(\.name) == ["com.example", "com.example.app", "Caffeine"])
+    }
+
+    @Test
     func `a file without a setting gives the setting of a first launch, and leaves start at login alone`() throws {
         let fresh = try install("fresh").file
         let install = try install()

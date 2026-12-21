@@ -195,6 +195,10 @@ final class HiddenBar: NSObject {
     }
 
     private func openTextInputMenu() {
+        // A pick whose icon isn't pressed yet would open its menu over this one, or after it.
+        apps?.cancelPendingPick()
+        let bar = updates
+        let selection = keys != nil ? content?.rootView.selection : nil
         // The app in front has the keyboard again when the menu closes, so the emoji go to it.
         handOverKeyboard()
         let menu = TextInputMenu.make(emojiTarget: EmojiPicker.target) { [weak self] in
@@ -210,9 +214,17 @@ final class HiddenBar: NSObject {
         let isRow = content?.rootView.style == .horizontal
         let left = isRow ? (view?.bounds.maxX ?? 0) - menu.size.width : 0
         // Without a view, Accessibility doesn't list the menu. This returns when the menu has closed.
-        menu.popUp(positioning: nil, at: NSPoint(x: left, y: 0), in: view)
+        let chose = menu.popUp(positioning: nil, at: NSPoint(x: left, y: 0), in: view)
         textInputMenu = nil
+        // A menu that closes without a choice leaves the same bar as it was: with the keys, if it had them.
+        if !chose, let selection, updates == bar {
+            watchKeys()
+            panel.makeKey()
+            content?.rootView.selection = selection
+        }
         updateEscape()
+        // The pointer can leave or enter the bar unseen while the menu tracks it.
+        pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
         timer.restart()
     }
 

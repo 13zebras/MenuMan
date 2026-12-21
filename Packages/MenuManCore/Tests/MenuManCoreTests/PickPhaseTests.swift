@@ -34,6 +34,50 @@ extension MenuBarAppsTests {
         #expect(switches.isAllowed[caffeine] == false)
     }
 
+    /// As when the bar's Text Input entry opens right after a pick, in a bar that stays open.
+    @Test(.timeLimit(.minutes(1)))
+    func `another entry ends a pick before its press, and keeps one after its press`() async {
+        let (apps, switches) = await hideCaffeine()
+        let events = source.events.continuation
+        // The other entry opens while the pick waits for the menu bar's animation.
+        apps.sleepForPick = { _ in apps.cancelPendingPick() }
+        apps.pick(apps.hidden[0]) { Issue.record("Opened a pick that had ended") }
+        await apps.picking?.value
+        #expect(source.presses == 0)
+        #expect(!apps.isPicking && switches.isAllowed[caffeine] == false)
+
+        apps.sleepForPick = { if $0 == .seconds(4) { try await Task.sleep(for: $0) } }
+        events.yield(.pressing(1))
+        apps.pick(apps.hidden[0]) {
+            apps.cancelPendingPick()
+            #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
+            events.yield(.closed)
+        } onOpen: {}
+        await apps.picking?.value
+        #expect(source.presses == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func `another icon waits for a pending pick to be cancelled before moving`(show: Bool) async {
+        let (apps, switches) = await hideCaffeine()
+        switches.move(timer, to: .hidden)
+        var rule = ShowRules()
+        rule.frontmost = true
+        switches.setRules(rule, for: timer)
+        var state = RuleConditions()
+        state.running[timer] = .distantPast
+        state.frontmost = show ? nil : timer
+        switches.updateRules(state)
+
+        apps.pick(apps.hidden[0]) { Issue.record("Opened a cancelled pick") }
+        state.frontmost = show ? timer : nil
+        switches.updateRules(state)
+        #expect(switches.isAllowed[timer] == !show)
+        apps.cancelPendingPick()
+        #expect(switches.isAllowed[timer] == show)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
     /// The watcher of the pick hears only later that the pick is no longer kept.
     @Test(.timeLimit(.minutes(1)))
     func `an icon found for a pick that is no longer kept gets no press`() async {

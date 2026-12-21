@@ -14,7 +14,8 @@ public enum EmojiPicker {
     /// Call this after the bar has closed, so that the keyboard is back with `target`.
     ///
     /// Off the main thread, since an app that hangs holds up each Accessibility call until it times out.
-    /// - Returns: False for an app without the menu item. Globe-E is no way out: such an app gets it as a typed "e".
+    /// - Returns: False for an app without the menu item, or one that refuses the press. Globe-E is no way out: such
+    ///   an app gets it as a typed "e".
     @concurrent
     public nonisolated static func open(in target: pid_t) async -> Bool {
         if target == ProcessInfo.processInfo.processIdentifier {
@@ -26,10 +27,10 @@ public enum EmojiPicker {
             log.notice("Emoji & Symbols: process \(target) has no menu item")
             return false
         }
-        // A press can time out and still work, so a failure here has no second attempt.
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
         log.notice("Emoji & Symbols: pressed the menu item of process \(target), result \(result.rawValue)")
-        return true
+        // A press that times out can still work, so it has no second attempt and counts as done.
+        return result == .success || result == .cannotComplete
     }
 
     /// The app's own Edit > Emoji & Symbols item. AppKit names an item after its action, in every language.
