@@ -6,41 +6,66 @@ import MenuManCore
 ///
 /// macOS 27 draws every menu bar in MenuBarAgent, and Accessibility gives the frames of all icons there.
 final class EmptyMenuBarClicks {
-    private var monitor: Any?
-    /// Counts every mouse press, so that the answer about an older one is dropped.
-    private var presses = 0
+    private var monitors: [Any?] = []
+    private let reads = ClickRead()
+    private let barIsOpen: () -> Bool
+    private let onPress: (NSEvent) -> Void
+    private let onClick: (NSScreen, CGFloat, NSEvent) -> Void
 
     /// - Parameters:
     ///   - barIsOpen: Whether the hidden bar shows now.
+    ///   - onPress: Gets every press of a mouse button, in MenuMan and in other apps.
     ///   - onClick: Gets the screen that was clicked, the global horizontal place of the click, and the click.
-    init(barIsOpen: @escaping () -> Bool, onClick: @escaping (NSScreen, CGFloat, NSEvent) -> Void) {
-        // A click in the menu bar goes to macOS, not to MenuMan, also while MenuMan is in front.
+    init(
+        barIsOpen: @escaping () -> Bool, onPress: @escaping (NSEvent) -> Void,
+        onClick: @escaping (NSScreen, CGFloat, NSEvent) -> Void,
+    ) {
+        self.barIsOpen = barIsOpen
+        self.onPress = onPress
+        self.onClick = onClick
+        // A click in the menu bar goes to macOS, not to MenuMan, also while MenuMan is in front. Only a click in
+        // MenuMan's own windows is local.
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] event in
-            guard let self else { return }
-            presses += 1
-            // A double click would open and close the bar. A click with a modifier means something else.
-            guard event.type == .leftMouseDown, event.clickCount == 1,
-                  event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
-                  let point = event.cgEvent?.location, let screen = screenWithMenuBar(at: point) else { return }
-            let owner = { NSWorkspace.shared.menuBarOwningApplication?.processIdentifier }
-            let state = { [self] in (presses, barIsOpen(), owner()) }
-            let before = state()
-            let probe = Probe(
-                point: point,
-                notch: screen.auxiliaryTopLeftArea.flatMap { left in
-                    screen.auxiliaryTopRightArea.map { left.maxX ... $0.minX }
-                },
-                agents: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent")
-                    .map(\.processIdentifier),
-                owner: owner(),
-                deadline: .now + .milliseconds(250),
-            )
-            Task {
-                // The answer is late if another press came, the bar opened or closed, or another app came to the front.
-                guard await probe.isEmpty(), before == state() else { return }
-                onClick(screen, point.x, event)
-            }
+        monitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] in self?.pressed($0, inMenuMan: false) },
+            NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
+                self?.pressed(event, inMenuMan: true)
+                return event
+            },
+        ]
+    }
+
+    /// Makes the answer about an earlier click late. For what no press shows: the bar opens or closes, or the
+    /// displays change.
+    func noteAction() {
+        reads.noteAction()
+    }
+
+    private func pressed(_ event: NSEvent, inMenuMan: Bool) {
+        reads.noteAction()
+        onPress(event)
+        // A double click would open and close the bar. A click with a modifier means something else.
+        guard !inMenuMan, event.type == .leftMouseDown, event.clickCount == 1,
+              event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+              let point = event.cgEvent?.location, let screen = screenWithMenuBar(at: point) else { return }
+        let owner = { NSWorkspace.shared.menuBarOwningApplication?.processIdentifier }
+        let state = { [barIsOpen] in (barIsOpen(), owner()) }
+        let before = state()
+        let deadline = ContinuousClock.now + .milliseconds(250)
+        let probe = Probe(
+            point: point,
+            notch: screen.auxiliaryTopLeftArea.flatMap { left in
+                screen.auxiliaryTopRightArea.map { left.maxX ... $0.minX }
+            },
+            agents: NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent")
+                .map(\.processIdentifier),
+            owner: owner(),
+            deadline: deadline,
+        )
+        Task {
+            // The answer is also late if the bar closed another way, or another app came to the front.
+            guard await reads.answer(by: deadline, read: { await probe.isEmpty() }), before == state() else { return }
+            onClick(screen, point.x, event)
         }
     }
 

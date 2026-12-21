@@ -12,7 +12,11 @@ final class GlobalShortcut {
     /// While this is true, no shortcut works, and the keys reach the recorder in Settings.
     static var isSuspended = false {
         didSet {
-            for one in all.values where !one.register() { one.refused = one.shortcut }
+            for one in all.values {
+                let isSet = one.register()
+                // A warning about another shortcut, which was refused in place of this one, stays.
+                if !isSuspended, !isSet || one.refused == one.shortcut { one.refused = isSet ? nil : one.shortcut }
+            }
         }
     }
 
