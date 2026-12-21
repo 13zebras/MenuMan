@@ -34,7 +34,8 @@ public final class MenuBarApps {
     @ObservationIgnored private var watchingPick: Task<Void, Never>?
     @ObservationIgnored private(set) var pickTimeout: Task<Void, Never>?
     @ObservationIgnored var sleepForPick: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    private enum Phase { case waiting, accepted, manual, opened }
+    /// In `waiting`, the picked icon moves into the menu bar. Only then does a bar that closes end the pick.
+    private enum Phase: Comparable { case waiting, pressing, accepted, manual, opened }
     private var phase = Phase.waiting
     private var barDismissed = false
     private var manualItemOpen = false
@@ -102,6 +103,8 @@ public final class MenuBarApps {
         picking = Task {
             // Allow the menu bar animation to finish before hit testing the item.
             guard await (try? sleepForPick(.milliseconds(700))) != nil, !Task.isCancelled else { return }
+            // The press comes from another thread, and its menu can be open before MenuMan hears of either.
+            phase = .pressing
             beforeOpen()
             // Bound the whole attempt, including a hung process during discovery or observer setup.
             pickTimeout = Task {
@@ -127,11 +130,12 @@ public final class MenuBarApps {
         case .opened:
             if phase == .manual {
                 manualItemOpen = true
+                pickMessage = nil
             } else {
                 pickTimeout?.cancel()
                 phase = .opened
-                if !barDismissed { onOpen() }
             }
+            if !barDismissed { onOpen() }
         case .closed:
             if phase == .manual {
                 manualItemOpen = false
@@ -157,7 +161,7 @@ public final class MenuBarApps {
     }
 
     private func finishPick(_ app: MenuBarApp) {
-        let failed = phase == .waiting && !barDismissed
+        let failed = phase == .pressing && !barDismissed
         let found = owner != nil
         cancelPick()
         if failed {
@@ -175,7 +179,7 @@ public final class MenuBarApps {
         for await active in activePick {
             guard !Task.isCancelled else { return }
             if !active {
-                let pending = phase == .waiting && !barDismissed
+                let pending = phase < .accepted && !barDismissed
                 cancelPick()
                 if pending { pickMessage = "Couldn’t open \(app.name)." }
                 return
@@ -186,11 +190,12 @@ public final class MenuBarApps {
     /// From a pick until its menu has closed, or the pick has failed.
     public var isPicking: Bool { switches.picked != nil }
 
-    /// From the press on the picked app's icon until its menu has closed, or the press has failed.
-    public var pickedMenuMayBeOpen: Bool { phase == .manual ? manualItemOpen : owner != nil }
+    /// From just before the press on the picked app's icon until its menu has closed, or the press has failed.
+    public var pickedMenuMayBeOpen: Bool { phase == .manual ? manualItemOpen : phase != .waiting }
 
     public func barClosed() {
         barDismissed = true
+        // Later, the icon stays for its menu. The menu's closing, a timeout, or the app's exit then ends the pick.
         if phase == .waiting { cancelPick() }
         pickMessage = nil
     }

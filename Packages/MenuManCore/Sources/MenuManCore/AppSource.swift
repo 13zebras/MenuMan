@@ -86,8 +86,7 @@ public final class WorkspaceApps: AppSource {
             Thread.detachNewThread {
                 defer { events.finish() }
                 for pid in processes {
-                    guard let icon = Self.firstIcon(in: pid) else { continue }
-                    guard Self.isOnScreen(icon) else { return }
+                    guard let icon = Self.firstIcon(in: pid), Self.isOnScreen(icon) else { continue }
                     IconObserver(pid: pid, events: events).press(icon)
                     return
                 }
