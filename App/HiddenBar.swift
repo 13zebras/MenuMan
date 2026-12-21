@@ -43,6 +43,9 @@ final class HiddenBar: NSObject {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(panelLostKeyboard), name: NSWindow.didResignKeyNotification, object: panel,
+        )
         // A hosting view directly sizing the window can trigger a constraint update loop on macOS 27.
         let background = NSVisualEffectView()
         background.material = .menu
@@ -131,6 +134,13 @@ final class HiddenBar: NSObject {
         let menuTakesEscape = ownMenuIsOpen || textInputMenu != nil
             || apps?.menuTakesEscape(barHasKeyboard: keys != nil) != false
         escape.set(isVisible && !menuTakesEscape ? .escape : nil)
+    }
+
+    /// After a switch to another app, the local monitor can no longer catch Escape.
+    @objc private func panelLostKeyboard() {
+        guard keys != nil else { return }
+        stopWatchingKeys()
+        updateEscape()
     }
 
     @objc(mouseEntered:) private func mouseEntered(_: NSEvent) {
