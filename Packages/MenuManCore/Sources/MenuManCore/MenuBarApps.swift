@@ -254,11 +254,11 @@ public final class MenuBarApps {
             let url = url(of: bundleID, runningURLs), group = switches.group(of: bundleID)
             // Only a list keeps an app that isn't installed. The switch alone is what macOS keeps of a deleted app.
             guard bundleID != ownBundleID, url != nil || group != .visible else { return nil }
-            let name = url.map { FileManager.default.displayName(atPath: $0.path) } ?? bundleID
+            let name = url.map { FileManager.default.displayName(atPath: $0.path) }
             return MenuBarApp(
                 id: bundleID,
-                // Finder can be set to show the extension.
-                name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
+                // Finder can be set to show the extension. A bundle ID keeps its ending, which can tell two apart.
+                name: name.map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 } ?? bundleID,
                 url: url,
                 group: group,
                 isRunning: runningURLs[bundleID] != nil,
