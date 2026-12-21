@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
+    let hiddenBarShortcut: GlobalShortcut
 
     var body: some View {
         Form {
@@ -32,6 +33,49 @@ struct SettingsView: View {
                 Text("Sets the space between icons in the horizontal row.")
             }
             .disabled(preferences.barStyle != .horizontal)
+            LabeledContent {
+                // A shortcut that can't be used isn't saved, so the one that works stays.
+                ShortcutRecorder(shortcut: Binding(
+                    get: { preferences.hiddenBarShortcut },
+                    set: { if hiddenBarShortcut.set($0) { preferences.hiddenBarShortcut = $0 } },
+                ))
+            } label: {
+                Text("Hidden bar shortcut")
+                Text("""
+                Opens and closes the hidden bar from every app, and other apps don't get this shortcut while \
+                \(MenuManApp.name) runs.
+                """)
+            }
+            if let refused = hiddenBarShortcut.refused {
+                Label(
+                    "\(refused.description) can't be used. Another app or another shortcut uses it.",
+                    systemImage: "exclamationmark.triangle.fill",
+                )
+            }
+            Group {
+                Toggle(isOn: $preferences.barClosing.onPick) {
+                    Text("Close when an app is picked")
+                    Text("Closes the hidden bar when the menu of the app that you picked opens.")
+                }
+                Toggle(isOn: $preferences.barClosing.onClickElsewhere) {
+                    Text("Close on a click elsewhere")
+                    Text("Closes the hidden bar when you click outside it.")
+                }
+                Toggle(isOn: $preferences.barClosing.afterSeconds) {
+                    Text("Close after a time")
+                    Text("Closes the hidden bar after the seconds below, unless the pointer is over it.")
+                }
+                Stepper(value: $preferences.barClosing.seconds, in: HiddenBarClosing.secondsRange) {
+                    Text("Seconds: \(preferences.barClosing.seconds)")
+                    Text("Sets how long the hidden bar stays open.")
+                }
+                .disabled(!preferences.barClosing.afterSeconds)
+            }
+            .disabled(preferences.barClosing.onlyByUser)
+            Toggle(isOn: $preferences.barClosing.onlyByUser) {
+                Text("Close only when you close it")
+                Text("Keeps the hidden bar open until you press Escape, or repeat the action that opened it.")
+            }
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
                 Text("Start at login")
                 Text("Opens \(MenuManApp.name) when you log in to your Mac.")

@@ -143,6 +143,7 @@ final class MenuBarAppsTests {
         source.events.continuation.yield(.opened)
         var opened = false
         apps.pick(entry) {
+            #expect(apps.isPicking && apps.pickedMenuMayBeOpen)
             apps.barClosed()
             opened = true
             #expect(switches.isAllowed[caffeine] == true)
@@ -152,8 +153,11 @@ final class MenuBarAppsTests {
                 self.source.events.continuation.yield(.closed)
             }
         }
+        // The time of a bar that stays open waits for the pick, and Escape for its menu.
+        #expect(apps.isPicking && !apps.pickedMenuMayBeOpen)
         await apps.picking?.value
         #expect(opened)
+        #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
         #expect(apps.pickMessage == nil)
         #expect(switches.isAllowed[caffeine] == false)
     }
@@ -302,6 +306,58 @@ final class MenuBarAppsTests {
 }
 
 extension MenuBarAppsTests {
+    /// A sleep can complete normally just before the task is cancelled on the main actor.
+    @Test(.timeLimit(.minutes(1)), arguments: [Duration.milliseconds(700), .seconds(4), .seconds(10)])
+    func `a cancelled delay cannot start a press or end the next pick`(interrupted: Duration) async {
+        source.running = [app(caffeine), app(timer)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .hidden)
+        if interrupted == .seconds(10) { source.events.continuation.yield(.accepted) }
+        apps.sleepForPick = { [unowned apps] delay in
+            if delay == interrupted {
+                apps.sleepForPick = { try await Task.sleep(for: $0) }
+                apps.pick(apps.hidden[1]) {}
+            } else if delay == .seconds(4) { try await Task.sleep(for: delay) }
+        }
+        apps.pick(apps.hidden[0]) {}
+        await apps.picking?.value
+        #expect(source.presses == (interrupted == .milliseconds(700) ? 0 : 1))
+        #expect(switches.picked == timer)
+        #expect(apps.pickTimeout == nil)
+        #expect(apps.pickMessage == nil)
+        apps.cancelPick()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a menu opening as the delay ends cancels the manual click offer`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let events = source.events.continuation
+        events.yield(.accepted)
+        var resume: CheckedContinuation<Void, Never>?
+        apps.sleepForPick = { delay in
+            if delay == .seconds(2) {
+                await withCheckedContinuation {
+                    resume = $0
+                    events.yield(.opened)
+                }
+            } else if delay != .milliseconds(700) { try await Task.sleep(for: delay) }
+        }
+        apps.pick(apps.hidden[0]) {
+            resume?.resume()
+            Task {
+                await apps.pickTimeout?.value
+                #expect(apps.pickMessage == nil)
+                #expect(switches.isAllowed[caffeine] == true)
+                events.yield(.closed)
+            }
+        }
+        await apps.picking?.value
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
     enum Action: Sendable { case none, openAndClose, leaveOpen }
 
     @Test(.timeLimit(.minutes(1)), arguments: [Action.none, .openAndClose, .leaveOpen])
@@ -309,8 +365,9 @@ extension MenuBarAppsTests {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()
         switches.move(caffeine, to: .hidden)
-        #expect(apps.manualClickTime == .seconds(10))
-        apps.manualClickTime = .milliseconds(250)
+        apps.sleepForPick = { delay in
+            try await Task.sleep(for: delay == .seconds(10) ? .milliseconds(250) : delay)
+        }
         let events = source.events.continuation
         events.yield(.pressing(1))
         events.yield(.accepted)

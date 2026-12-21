@@ -33,7 +33,7 @@ public final class MenuBarApps {
     @ObservationIgnored private(set) var picking: Task<Void, Never>?
     @ObservationIgnored private var watchingPick: Task<Void, Never>?
     @ObservationIgnored private(set) var pickTimeout: Task<Void, Never>?
-    @ObservationIgnored var manualClickTime: Duration = .seconds(10)
+    @ObservationIgnored var sleepForPick: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     private enum Phase { case waiting, accepted, manual, opened }
     private var phase = Phase.waiting
     private var barDismissed = false
@@ -76,14 +76,21 @@ public final class MenuBarApps {
         apps(in: switches.hidden, runningURLs: runningURLs)
     }
 
-    public func pick(_ app: MenuBarApp, onOpen: @escaping @MainActor () -> Void) {
+    public func pick(
+        _ app: MenuBarApp, beforeOpen: @escaping @MainActor () -> Void = {}, onOpen: @escaping @MainActor () -> Void,
+    ) {
         cancelPick()
         let processes = running.filter { $0.bundleID == app.id }.map(\.processID)
         guard !processes.isEmpty else {
             pickMessage = "\(app.name) isn’t running."
             return
         }
-        guard source.hasAccessibility else {
+        let access = source.hasAccessibility
+        if access != hasAccessibility {
+            hasAccessibility = access
+            refresh()
+        }
+        guard access else {
             pickMessage = "Allow Accessibility access to open \(app.name)."
             return
         }
@@ -94,10 +101,11 @@ public final class MenuBarApps {
         watchingPick = Task { await watchPick(app) }
         picking = Task {
             // Allow the menu bar animation to finish before hit testing the item.
-            guard await (try? Task.sleep(for: .milliseconds(700))) != nil else { return }
+            guard await (try? sleepForPick(.milliseconds(700))) != nil, !Task.isCancelled else { return }
+            beforeOpen()
             // Bound the whole attempt, including a hung process during discovery or observer setup.
             pickTimeout = Task {
-                guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
+                guard await (try? sleepForPick(.seconds(4))) != nil, !Task.isCancelled else { return }
                 finishPick(app)
             }
             for await event in source.openIcon(in: processes) {
@@ -134,12 +142,12 @@ public final class MenuBarApps {
     }
 
     private func allowManualClick(_ app: MenuBarApp) async {
-        guard await (try? Task.sleep(for: .seconds(2))) != nil else { return }
+        guard await (try? sleepForPick(.seconds(2))) != nil, !Task.isCancelled else { return }
         phase = .manual
         if !barDismissed {
             pickMessage = "\(app.name) opened no menu. Click or right-click its icon within 10 seconds."
         }
-        guard await (try? Task.sleep(for: manualClickTime)) != nil else { return }
+        guard await (try? sleepForPick(.seconds(10))) != nil, !Task.isCancelled else { return }
         if manualItemOpen {
             phase = .opened
             pickMessage = nil
@@ -174,6 +182,12 @@ public final class MenuBarApps {
             }
         }
     }
+
+    /// From a pick until its menu has closed, or the pick has failed.
+    public var isPicking: Bool { switches.picked != nil }
+
+    /// From the press on the picked app's icon until its menu has closed, or the press has failed.
+    public var pickedMenuMayBeOpen: Bool { phase == .manual ? manualItemOpen : owner != nil }
 
     public func barClosed() {
         barDismissed = true
@@ -247,7 +261,7 @@ public final class MenuBarApps {
     private func readIcons(after delay: Duration) {
         reading?.cancel()
         reading = Task {
-            guard await (try? Task.sleep(for: delay)) != nil else { return }
+            guard await (try? Task.sleep(for: delay)) != nil, !Task.isCancelled else { return }
             hasAccessibility = source.hasAccessibility
             // Apple's items have a switch, or can't be hidden.
             let readable = running.filter { $0.bundleID != ownBundleID && !$0.bundleID.hasPrefix("com.apple.") }

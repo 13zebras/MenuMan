@@ -6,7 +6,10 @@ struct MenuManApp: App {
 
     var body: some Scene {
         Settings {
-            SettingsView(preferences: delegate.preferences, loginItem: delegate.loginItem)
+            SettingsView(
+                preferences: delegate.preferences, loginItem: delegate.loginItem,
+                hiddenBarShortcut: delegate.hiddenBarShortcut,
+            )
         }
     }
 

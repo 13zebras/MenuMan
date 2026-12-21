@@ -1,10 +1,16 @@
 import AppKit
+import Carbon.HIToolbox
 import MenuManCore
 import Observation
 import SwiftUI
 
 final class HiddenBar: NSObject {
-    private let panel = NSPanel(
+    /// A borderless panel refuses the keyboard, which the bar needs after the shortcut.
+    private final class Panel: NSPanel {
+        override var canBecomeKey: Bool { true }
+    }
+
+    private let panel = Panel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true,
     )
     private var updates: Task<Void, Never>?
@@ -12,7 +18,15 @@ final class HiddenBar: NSObject {
     private var localClicks: Any?
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
+    private var keys: Any?
     private var dismissalClick: Int64?
+    /// When the press came that `dismissalClick` belongs to.
+    private var dismissalTime: TimeInterval = 0
+    private var closing = HiddenBarClosing()
+    private var timer: Task<Void, Never>?
+    private var pointerIsInside = false
+    /// The bar takes the keyboard only after the shortcut, and gives it up at a pick, so Escape reaches it this way.
+    private lazy var escape = GlobalShortcut { [weak self] in self?.close() }
 
     var isVisible: Bool { updates != nil }
 
@@ -34,26 +48,57 @@ final class HiddenBar: NSObject {
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
         panel.contentView = background
+        background.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
+            userInfo: nil,
+        ))
     }
 
-    func show(on screen: NSScreen, centeredAt anchorX: CGFloat, apps: MenuBarApps, preferences: Preferences) {
+    /// - Parameter keyboard: True after the shortcut. The arrow keys, Return, and Escape then work in the bar.
+    func show(
+        on screen: NSScreen, centeredAt anchorX: CGFloat, apps: MenuBarApps, preferences: Preferences,
+        keyboard: Bool,
+    ) {
         let placement = HiddenBarPlacement(
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
+            hasMenuBar: screen.hasMenuBar,
         )
         self.apps = apps
         dismissalClick = nil
+        closing = preferences.barClosing
         updates = Task {
-            let views = Observations {
-                HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
-                              message: apps.pickMessage, bar: self)
+            let states = Observations {
+                (
+                    HiddenBarView(
+                        entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
+                        message: apps.pickMessage, bar: self,
+                    ),
+                    preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
+                )
             }
-            for await view in views {
+            // `isPicking` is read only so that the time starts again when a pick is over.
+            for await (var view, closing, _, menuIsOpen) in states {
                 guard !Task.isCancelled else { return }
-                guard content?.rootView != view else { continue }
-                display(view, placement: placement, centeredAt: anchorX)
+                // A change in Settings works at once, also for a bar that is open.
+                if closing != self.closing {
+                    self.closing = closing
+                    watchClicks(closing.onClickElsewhere)
+                }
+                // While the bar stays open after a pick, Escape belongs to the picked app's menu. That menu is open
+                // a quarter of a second before MenuMan hears of it, so the bar lets go of Escape at the press.
+                escape.set(menuIsOpen ? nil : .escape)
+                // After the shortcut, the first entry is chosen, so that Return opens it at once.
+                view.selection = keys != nil ? HiddenBarSelection.index(
+                    after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
+                ) : nil
+                if content?.rootView != view { display(view, placement: placement, centeredAt: anchorX) }
+                // The bar can open, grow, or come back in front under a pointer that doesn't move.
+                pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
+                restartTimer()
             }
         }
-        watchClicks()
+        watchClicks(closing.onClickElsewhere)
+        if keyboard { watchKeys() }
     }
 
     private func display(_ view: HiddenBarView, placement: HiddenBarPlacement, centeredAt anchorX: CGFloat) {
@@ -67,10 +112,51 @@ final class HiddenBar: NSObject {
         panel.contentView?.addSubview(controller.view)
         content = controller
         panel.orderFrontRegardless()
+        // The app in front stays in front. Only the keys come to the bar.
+        if keys != nil { panel.makeKey() }
+    }
+
+    /// The whole time starts again after the pointer leaves the bar, after each key press in it, and after a pick.
+    private func restartTimer() {
+        timer?.cancel()
+        timer = nil
+        // The time must not end a pick before its menu opens, or take its message away.
+        guard isVisible, !pointerIsInside, let apps, !apps.isPicking, apps.pickMessage == nil,
+              let delay = closing.delay else { return }
+        timer = Task {
+            guard await (try? Task.sleep(for: delay)) != nil else { return }
+            close()
+        }
+    }
+
+    @objc(mouseEntered:) private func mouseEntered(_: NSEvent) {
+        pointerIsInside = true
+        restartTimer()
+    }
+
+    @objc(mouseExited:) private func mouseExited(_: NSEvent) {
+        pointerIsInside = false
+        restartTimer()
+    }
+
+    /// A Space or full-screen switch leaves the bar behind, where the user can't see or close it.
+    @objc func closeIfLeftBehind() {
+        if isVisible, !panel.isOnActiveSpace { close() }
     }
 
     func pick(_ app: MenuBarApp) {
-        apps?.pick(app) { [weak self] in self?.close() }
+        apps?.pick(app) { [weak self] in
+            // Release the panel's keyboard focus before a menu in another process takes it.
+            // Otherwise closing that menu can return the keyboard to the now hidden panel.
+            guard let self else { return }
+            stopWatchingKeys()
+            guard panel.isKeyWindow else { return }
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        } onOpen: { [weak self] in
+            guard let self, closing.onPick else { return }
+            close()
+        }
     }
 
     @objc func close() {
@@ -78,10 +164,11 @@ final class HiddenBar: NSObject {
         apps = nil
         updates?.cancel()
         updates = nil
-        if let localClicks { NSEvent.removeMonitor(localClicks) }
-        if let otherClicks { NSEvent.removeMonitor(otherClicks) }
-        localClicks = nil
-        otherClicks = nil
+        timer?.cancel()
+        timer = nil
+        watchClicks(false)
+        escape.set(nil)
+        stopWatchingKeys()
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil
@@ -95,13 +182,26 @@ final class HiddenBar: NSObject {
         return dismissalClick == mouseUp.cgEvent?.getIntegerValueField(.mouseEventNumber)
     }
 
-    private func watchClicks() {
+    /// Made-up clicks, such as those of a UI test, all have the number 0, so only the time tells a later press from
+    /// the one that closed the bar. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were measured.
+    func forgetDismissal(before press: NSEvent) {
+        if dismissalClick == 0, abs(press.timestamp - dismissalTime) > 0.1 { dismissalClick = nil }
+    }
+
+    private func watchClicks(_ isOn: Bool) {
+        if let localClicks { NSEvent.removeMonitor(localClicks) }
+        if let otherClicks { NSEvent.removeMonitor(otherClicks) }
+        localClicks = nil
+        otherClicks = nil
+        guard isOn else { return }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
             guard let self, event.window !== panel else { return }
-            if event.type == .leftMouseDown {
-                dismissalClick = event.cgEvent?.getIntegerValueField(.mouseEventNumber)
-            }
+            // Only such a click can ask for the bar again.
+            dismissalTime = event.timestamp
+            let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+                && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
+            dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
             close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in
@@ -109,5 +209,36 @@ final class HiddenBar: NSObject {
             return event
         }
         otherClicks = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: outsideClick)
+    }
+
+    private func watchKeys() {
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.pressed(Int(event.keyCode))
+            // While the bar has the keyboard, no key may reach MenuMan's own commands, such as Quit.
+            return nil
+        }
+    }
+
+    private func stopWatchingKeys() {
+        guard let keys else { return }
+        NSEvent.removeMonitor(keys)
+        self.keys = nil
+        content?.rootView.selection = nil
+    }
+
+    private func pressed(_ key: Int) {
+        guard let view = content?.rootView else { return }
+        restartTimer()
+        switch key {
+        case kVK_UpArrow, kVK_LeftArrow, kVK_DownArrow, kVK_RightArrow:
+            let step = key == kVK_UpArrow || key == kVK_LeftArrow ? -1 : 1
+            content?.rootView.selection = HiddenBarSelection.index(
+                after: view.selection, step: step, count: view.entries.count,
+            )
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            if let index = view.selection, view.entries.indices.contains(index) { pick(view.entries[index]) }
+        case kVK_Escape: close()
+        default: break
+        }
     }
 }
