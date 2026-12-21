@@ -34,7 +34,10 @@ public final class MenuBarSwitches {
     public private(set) var isShowingEverything = false
     @ObservationIgnored private var failedToggle = false
 
-    /// Switches MenuMan must turn back on, including failed requests to show an app. Survives a crash.
+    /// An explicit request to show an app can fail even when MenuMan never hid it.
+    private var waitingToShow: Set<String> = []
+
+    /// Switches MenuMan turned off and must restore, even after a crash.
     private var toTurnOn: Set<String> {
         didSet {
             guard toTurnOn != oldValue else { return }
@@ -86,7 +89,7 @@ public final class MenuBarSwitches {
     }
 
     public func isWaitingToShow(_ bundleID: String) -> Bool {
-        toTurnOn.contains(bundleID) && group(of: bundleID) == .visible
+        group(of: bundleID) == .visible && (waitingToShow.contains(bundleID) || toTurnOn.contains(bundleID))
     }
 
     /// The drop offset is a gap in the displayed list, before removing the dragged row.
@@ -112,6 +115,7 @@ public final class MenuBarSwitches {
 
     private func move(_ bundleID: String, to group: Group, before following: ArraySlice<MenuBarApp>) {
         sorted?.insert(bundleID)
+        if group != .visible { waitingToShow.remove(bundleID) }
         // An outside change may not be reported yet. The lists would undo it otherwise.
         switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
@@ -126,7 +130,7 @@ public final class MenuBarSwitches {
         // Also if it was off before MenuMan touched it: the user asks for it here.
         applyLists(turningOn: group == .visible ? [bundleID] : [])
         if group == .visible, problem == .writeFailed, isAllowed[bundleID] == false {
-            toTurnOn.insert(bundleID)
+            waitingToShow.insert(bundleID)
         }
     }
 
@@ -246,7 +250,7 @@ public final class MenuBarSwitches {
 
     private func applyVisibility(in apps: inout TrackedApps) {
         let listed = Set(hidden + alwaysHidden)
-        turnOn(toTurnOn.subtracting(listed), in: &apps)
+        turnOn(toTurnOn.union(waitingToShow).subtracting(listed), in: &apps)
         let current = apps.isAllowed
         for id in listed {
             guard let allowed = current[id] else { continue }
@@ -302,6 +306,7 @@ public final class MenuBarSwitches {
 
     /// Once a switch is back on, any later switch-off is a new change, even during Show Everything.
     private func forgetRestored(_ isAllowed: [String: Bool]) {
+        waitingToShow = waitingToShow.filter { isAllowed[$0] != true }
         toTurnOn = toTurnOn.filter { isAllowed[$0] != true }
         toTurnOff = toTurnOff.filter { isAllowed[$0] != false && group(of: $0) != .visible }
     }
