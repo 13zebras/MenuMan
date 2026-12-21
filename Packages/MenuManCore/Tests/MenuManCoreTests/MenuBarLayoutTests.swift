@@ -1,4 +1,4 @@
-import CoreGraphics
+import ApplicationServices
 @testable import MenuManCore
 import Testing
 
@@ -54,6 +54,39 @@ struct MenuBarLayoutTests {
         #expect(!isEmpty(800, menus: [CGRect(x: 0, y: 30, width: 0, height: 0)]), "A menu without a place")
         #expect(!isEmpty(800, bars: [MenuBarLayout(frame: screen.frame, icons: [], notch: nil)]))
         #expect(!isEmpty(800, bars: []))
+    }
+
+    @Test
+    func `no click counts when one menu, icon, or bar couldn't be read`() {
+        let place = CGPoint(x: 800, y: 15)
+        let withoutLast: [CGRect?] = [menus[0], menus[1], nil]
+        let onLastMenu = CGPoint(x: 300, y: 15)
+        #expect(
+            MenuBarLayout.emptyBar(at: onLastMenu, bars: [screen], menus: withoutLast) == nil,
+            "The gap mustn't grow",
+        )
+        #expect(MenuBarLayout.emptyBar(at: place, bars: [screen], menus: withoutLast) == nil)
+        #expect(MenuBarLayout.emptyBar(at: place, bars: [screen], menus: nil) == nil)
+        #expect(MenuBarLayout.emptyBar(at: place, bars: [screen, nil], menus: menus) == nil)
+        #expect(MenuBarLayout.emptyBar(at: place, bars: nil, menus: menus) == nil)
+
+        let icons: [CGRect?] = screen.icons
+        #expect(MenuBarLayout(read: screen.frame, icons: icons, notch: nil) == screen)
+        #expect(MenuBarLayout(read: screen.frame, icons: icons + [nil], notch: nil) == nil)
+        #expect(MenuBarLayout(read: screen.frame, icons: nil, notch: nil) == nil)
+        #expect(MenuBarLayout(read: nil, icons: icons, notch: nil) == nil)
+    }
+
+    @Test
+    func `the hit test must find no icon, and a failed one is no answer`() {
+        #expect(MenuBarLayout.isEmpty(hits: [(.notImplemented, nil)]), "What macOS 27.3 answers on an empty part")
+        #expect(MenuBarLayout.isEmpty(hits: [(.success, "AXWindow"), (.noValue, nil)]))
+        #expect(!MenuBarLayout.isEmpty(hits: [(.success, "AXMenuBarItem")]))
+        #expect(!MenuBarLayout.isEmpty(hits: [(.success, "AXButton")]), "The button for the icons that don't fit")
+        #expect(!MenuBarLayout.isEmpty(hits: [(.cannotComplete, nil)]), "A timeout")
+        #expect(!MenuBarLayout.isEmpty(hits: [(.notImplemented, nil), (.cannotComplete, nil)]))
+        #expect(!MenuBarLayout.isEmpty(hits: [(.success, nil)]), "The role couldn't be read")
+        #expect(!MenuBarLayout.isEmpty(hits: []))
     }
 
     @Test

@@ -32,9 +32,21 @@ final class HiddenBarOpeningTests: XCTestCase {
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The next one closes it")
         XCTAssertFalse(bar.waitForExistence(timeout: 2), "And leaves it closed")
 
-        corner.withOffset(CGVector(dx: 20 - icon.frame.minX, dy: 5)).click()
+        let appleMenu = corner.withOffset(CGVector(dx: 20 - icon.frame.minX, dy: 5))
+        appleMenu.click()
         XCTAssertFalse(bar.waitForExistence(timeout: 2), "A click on the Apple menu opens no bar")
         app.typeKey(.escape, modifierFlags: [])
+
+        // Every click of a UI test has the event number 0, so the number can't tell two clicks apart.
+        icon.click()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        appleMenu.click()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "A click on a menu closes the bar")
+        app.typeKey(.escape, modifierFlags: [])
+        icon.click()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "The click that closed the bar doesn't hold the next one")
+        icon.click()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
 
         // MenuMan is never the app in front here.
         app.typeKey("b", modifierFlags: [.control, .option])
@@ -45,5 +57,29 @@ final class HiddenBarOpeningTests: XCTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         app.typeKey("b", modifierFlags: [.control, .option])
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The shortcut closes the bar too")
+    }
+
+    @MainActor
+    func testReturnPicksTheHighlightedEntryAndKeepsTheKeyboardAfterAnError() throws {
+        let ids = ["com.apple.calculator", "com.apple.TextEdit"]
+        try XCTSkipUnless(ids.allSatisfy { XCUIApplication(bundleIdentifier: $0).state == .notRunning })
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\(ids.joined(separator: ",")))",
+            "-hiddenBarShortcut", shortcut,
+        ]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
+
+        app.typeKey("b", modifierFlags: [.control, .option])
+        let entry = app.buttons["TextEdit"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(entry.isSelected)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["TextEdit isn’t running."].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
     }
 }

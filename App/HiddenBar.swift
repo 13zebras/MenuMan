@@ -17,8 +17,11 @@ final class HiddenBar: NSObject {
     private var content: NSHostingController<HiddenBarView>?
     private var localClicks: Any?
     private var otherClicks: Any?
+    private weak var apps: MenuBarApps?
     private var keys: Any?
     private var dismissalClick: Int64?
+    /// When the press came that `dismissalClick` belongs to.
+    private var dismissalTime: TimeInterval = 0
 
     var isVisible: Bool { updates != nil }
 
@@ -49,16 +52,19 @@ final class HiddenBar: NSObject {
     ) {
         let placement = HiddenBarPlacement(
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
+            hasMenuBar: screen.hasMenuBar,
         )
+        self.apps = apps
         dismissalClick = nil
         updates = Task {
             let views = Observations {
-                HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing)
+                HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
+                              message: apps.pickMessage, bar: self)
             }
             for await var view in views {
                 guard !Task.isCancelled else { return }
                 // After the shortcut, the first entry is chosen, so that Return opens it at once.
-                view.selection = keyboard ? HiddenBarSelection.index(
+                view.selection = keys != nil ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
                 ) : nil
                 guard content?.rootView != view else { continue }
@@ -84,15 +90,30 @@ final class HiddenBar: NSObject {
         if keys != nil { panel.makeKey() }
     }
 
+    func pick(_ app: MenuBarApp) {
+        apps?.pick(app) { [weak self] in
+            // Release the panel's keyboard focus before a menu in another process takes it.
+            // Otherwise closing that menu can return the keyboard to the now hidden panel.
+            guard let self else { return }
+            stopWatchingKeys()
+            guard panel.isKeyWindow else { return }
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        } onOpen: { [weak self] in
+            self?.close()
+        }
+    }
+
     @objc func close() {
+        apps?.barClosed()
+        apps = nil
         updates?.cancel()
         updates = nil
         if let localClicks { NSEvent.removeMonitor(localClicks) }
         if let otherClicks { NSEvent.removeMonitor(otherClicks) }
-        if let keys { NSEvent.removeMonitor(keys) }
+        stopWatchingKeys()
         localClicks = nil
         otherClicks = nil
-        keys = nil
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil
@@ -106,13 +127,21 @@ final class HiddenBar: NSObject {
         return dismissalClick == mouseUp.cgEvent?.getIntegerValueField(.mouseEventNumber)
     }
 
+    /// Made-up clicks, such as those of a UI test, all have the number 0, so only the time tells a later press from
+    /// the one that closed the bar. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were measured.
+    func forgetDismissal(before press: NSEvent) {
+        if dismissalClick == 0, abs(press.timestamp - dismissalTime) > 0.1 { dismissalClick = nil }
+    }
+
     private func watchClicks() {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
             guard let self, event.window !== panel else { return }
-            if event.type == .leftMouseDown {
-                dismissalClick = event.cgEvent?.getIntegerValueField(.mouseEventNumber)
-            }
+            // Only such a click can ask for the bar again.
+            dismissalTime = event.timestamp
+            let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+                && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
+            dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
             close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in
@@ -130,6 +159,13 @@ final class HiddenBar: NSObject {
         }
     }
 
+    private func stopWatchingKeys() {
+        guard let keys else { return }
+        NSEvent.removeMonitor(keys)
+        self.keys = nil
+        content?.rootView.selection = nil
+    }
+
     private func pressed(_ key: Int) {
         guard let view = content?.rootView else { return }
         switch key {
@@ -139,12 +175,9 @@ final class HiddenBar: NSObject {
                 after: view.selection, step: step, count: view.entries.count,
             )
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            if let index = view.selection, view.entries.indices.contains(index) { open(view.entries[index]) }
+            if let index = view.selection, view.entries.indices.contains(index) { pick(view.entries[index]) }
         case kVK_Escape: close()
         default: break
         }
     }
-
-    /// Return on the chosen entry. 13Z-1002 puts its `pick(_:)` call here.
-    private func open(_: MenuBarApp) {}
 }

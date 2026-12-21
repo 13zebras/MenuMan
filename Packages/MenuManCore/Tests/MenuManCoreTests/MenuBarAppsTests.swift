@@ -1,43 +1,11 @@
 import Foundation
 @testable import MenuManCore
+import Observation
 import Testing
 
 private let own = "com.13zebras.MenuMan.dev"
 private let untracked = "com.example.untracked"
 private let snitch = "at.obdev.littlesnitch"
-
-@MainActor
-final class FakeSource: AppSource {
-    var hasAccessibility = true
-    var running: [RunningApp] = [] {
-        didSet { onChange?() }
-    }
-
-    var iconOwners: Set<String> = []
-    var installed: [String: String] = [
-        caffeine: "/Applications/Caffeine.app",
-        timer: "/Users/me/Applications/Alarm.app",
-    ]
-    private(set) var asked: [String] = []
-    private var onChange: (() -> Void)?
-
-    func watch(onChange: @escaping @MainActor () -> Void) {
-        self.onChange = onChange
-    }
-
-    func withIcons(_ apps: [RunningApp]) async -> Set<String> {
-        asked = apps.map(\.bundleID)
-        return iconOwners.intersection(asked)
-    }
-
-    func url(of bundleID: String) -> URL? {
-        installed[bundleID].map { URL(filePath: $0) }
-    }
-}
-
-private func app(_ bundleID: String) -> RunningApp {
-    RunningApp(bundleID: bundleID, processID: 1, url: URL(filePath: "/Running/\(bundleID).app"))
-}
 
 @MainActor
 final class MenuBarAppsTests {
@@ -65,10 +33,99 @@ final class MenuBarAppsTests {
         return (apps, switches)
     }
 
-    /// macOS's settings, with only these apps, all switched on.
-    private func tracked(_ bundleIDs: [String]) throws -> Data {
-        let records: [[String: Any]] = bundleIDs.flatMap { [["bundle": ["_0": $0]], ["isAllowed": true]] }
-        return try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
+    @Test
+    func `a failed reveal reports an error and preserves the original switch`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        store.ignoresWrites = true
+        apps.pick(apps.hidden[0]) { Issue.record("Opened after a failed switch change") }
+        #expect(apps.pickMessage != nil)
+        #expect(switches.picked == nil)
+        #expect(switches.isAllowed[caffeine] == false)
+        store.ignoresWrites = false
+        #expect(switches.restore())
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test
+    func `a pending outside change prevents a pick from hiding a now visible app`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        store.data = fixture()
+        apps.pick(apps.hidden[0]) { Issue.record("Opened a visible app") }
+        #expect(switches.hidden.isEmpty)
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test
+    func `picking a stopped app reports why without touching its switch`() async throws {
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        apps.pick(entry) { Issue.record("Opened a stopped app") }
+        #expect(apps.pickMessage == "Caffeine isn’t running.")
+        #expect(store.writes == 1)
+        apps.barClosed()
+        #expect(apps.pickMessage == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `missing icons and rejected presses explain the problem and hide again`(found: Bool) async throws {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        if found { source.events.continuation.yield(.pressing(1)) }
+        source.events.continuation.finish()
+        apps.pick(entry) { Issue.record("Closed the bar on failure") }
+        await apps.picking?.value
+        #expect(apps.pickMessage?.contains(found ? "didn’t respond" : "Couldn’t find") == true)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    @Test(arguments: [true, false])
+    func `a pick lasts past bar dismissal until the menu closes or its owner quits`(quit: Bool) async throws {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        source.events.continuation.yield(.pressing(1))
+        source.events.continuation.yield(.accepted)
+        source.events.continuation.yield(.opened)
+        var opened = false
+        apps.pick(entry) {
+            apps.barClosed()
+            opened = true
+            #expect(switches.isAllowed[caffeine] == true)
+            #expect(apps.hidden == [entry])
+            if quit {
+                self.source.running = []
+            } else {
+                self.source.events.continuation.yield(.closed)
+            }
+        }
+        await apps.picking?.value
+        #expect(opened)
+        #expect(apps.pickMessage == nil)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    @Test
+    func `late events from a cancelled pick cannot close the new bar or hide its icon`() async {
+        source.running = [app(caffeine), app(timer)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .hidden)
+        apps.pick(apps.hidden[0]) { Issue.record("Opened a cancelled pick") }
+        let first = apps.picking
+        apps.pick(apps.hidden[1]) { Issue.record("Opened before confirmation") }
+        await first?.value
+        #expect(switches.isAllowed[caffeine] == false)
+        #expect(switches.isAllowed[timer] == true)
+        apps.barClosed()
+        #expect(switches.isAllowed[timer] == false)
     }
 
     @Test
@@ -88,7 +145,9 @@ final class MenuBarAppsTests {
         switches.move(caffeine, to: .visible)
         #expect(apps.hidden.isEmpty)
     }
+}
 
+extension MenuBarAppsTests {
     @Test
     func `dropping into Hidden uses the displayed gap and keeps missing apps across launches`() async {
         let (apps, switches) = await launch()
@@ -107,9 +166,7 @@ final class MenuBarAppsTests {
     func `reordering in either direction keeps the other apps in order without writing switches`() async {
         source.installed[untracked] = "/Applications/New.app"
         let (apps, switches) = await launch()
-        for bundleID in [caffeine, timer, untracked] {
-            switches.move(bundleID, to: .hidden)
-        }
+        for id in [caffeine, timer, untracked] { switches.move(id, to: .hidden) }
         let writes = store.writes
         switches.dropInHidden(caffeine, at: 2, in: apps.hidden)
         #expect(switches.hidden == [timer, caffeine, untracked])
@@ -128,9 +185,7 @@ final class MenuBarAppsTests {
     func `dropping on either side of the same row leaves even missing apps in place`(offset: Int) async {
         let (apps, switches) = await launch()
         let order = [caffeine, "com.example.deleted", timer]
-        for bundleID in order {
-            switches.move(bundleID, to: .hidden)
-        }
+        for id in order { switches.move(id, to: .hidden) }
         switches.dropInHidden(caffeine, at: offset, in: apps.hidden)
         #expect(switches.hidden == order)
     }
@@ -252,5 +307,93 @@ final class MenuBarAppsTests {
         apps.refresh()
         await apps.reading?.value
         #expect(!apps.littleSnitchIsUnreadable, "Nothing can be read then")
+    }
+}
+
+extension MenuBarAppsTests {
+    /// A sleep can complete normally just before the task is cancelled on the main actor.
+    @Test(.timeLimit(.minutes(1)), arguments: [Duration.milliseconds(700), .seconds(4), .seconds(10)])
+    func `a cancelled delay cannot start a press or end the next pick`(interrupted: Duration) async {
+        source.running = [app(caffeine), app(timer)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .hidden)
+        if interrupted == .seconds(10) { source.events.continuation.yield(.accepted) }
+        apps.sleepForPick = { [unowned apps] delay in
+            if delay == interrupted {
+                apps.sleepForPick = { try await Task.sleep(for: $0) }
+                apps.pick(apps.hidden[1]) {}
+            } else if delay == .seconds(4) { try await Task.sleep(for: delay) }
+        }
+        apps.pick(apps.hidden[0]) {}
+        await apps.picking?.value
+        #expect(source.presses == (interrupted == .milliseconds(700) ? 0 : 1))
+        #expect(switches.picked == timer)
+        #expect(apps.pickTimeout == nil)
+        #expect(apps.pickMessage == nil)
+        apps.cancelPick()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a menu opening as the delay ends cancels the manual click offer`() async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        let events = source.events.continuation
+        events.yield(.accepted)
+        var resume: CheckedContinuation<Void, Never>?
+        apps.sleepForPick = { delay in
+            if delay == .seconds(2) {
+                await withCheckedContinuation {
+                    resume = $0
+                    events.yield(.opened)
+                }
+            } else if delay != .milliseconds(700) { try await Task.sleep(for: delay) }
+        }
+        apps.pick(apps.hidden[0]) {
+            resume?.resume()
+            Task {
+                await apps.pickTimeout?.value
+                #expect(apps.pickMessage == nil)
+                #expect(switches.isAllowed[caffeine] == true)
+                events.yield(.closed)
+            }
+        }
+        await apps.picking?.value
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    enum Action: Sendable { case none, openAndClose, leaveOpen }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [Action.none, .openAndClose, .leaveOpen])
+    func `an accepted action gets one press and time to open the menu by hand`(action: Action) async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        apps.sleepForPick = { delay in
+            try await Task.sleep(for: delay == .seconds(10) ? .milliseconds(250) : delay)
+        }
+        let events = source.events.continuation
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        apps.pick(apps.hidden[0]) { Issue.record("Closed the bar for a manual click") }
+        for await message in Observations({ apps.pickMessage }) where message != nil {
+            #expect(message?.contains("10 seconds") == true)
+            break
+        }
+        apps.barClosed()
+        #expect(apps.pickMessage == nil)
+        #expect(switches.isAllowed[caffeine] == true)
+        if action != .none { events.yield(.opened) }
+        if action == .openAndClose { events.yield(.closed) }
+        await apps.pickTimeout?.value
+        #expect(switches.isAllowed[caffeine] == (action == .leaveOpen))
+        if action == .leaveOpen {
+            events.yield(.closed)
+            await apps.picking?.value
+        }
+        #expect(source.presses == 1)
+        #expect(switches.isAllowed[caffeine] == false)
+        #expect(apps.pickMessage == nil)
     }
 }

@@ -321,3 +321,78 @@ final class MenuBarSwitchesTests {
         try expectStored(fixture())
     }
 }
+
+extension MenuBarSwitchesTests {
+    @Test
+    func `a lost cleanup write is retried without losing the original switch`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.showForPick(caffeine))
+        store.afterWrite = { [store] in store.data = fixture() }
+        switches.endPick()
+        try expectStored(fixture(caffeine: false))
+        #expect(switches.restore())
+        try expectStored(fixture())
+    }
+
+    @Test
+    func `picking another app hides the first and leaves the order alone`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .hidden)
+        #expect(switches.showForPick(caffeine))
+        store.reportChange()
+        switches.applyLists()
+        try expectStored(fixture(timer: false))
+        #expect(switches.showForPick(timer))
+        try expectStored(fixture(caffeine: false))
+        #expect(switches.hidden == [caffeine, timer])
+        switches.pause()
+        try expectStored(fixture(caffeine: false, timer: false))
+        #expect(switches.restore())
+        try expectStored(fixture())
+    }
+
+    @Test(arguments: [true, false])
+    func `a crash during a pick preserves the original switch on quit`(wasOn: Bool) throws {
+        store.data = fixture(caffeine: wasOn)
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.showForPick(caffeine))
+        try expectStored(fixture())
+        let relaunched = launch()
+        try expectStored(fixture(caffeine: false))
+        #expect(relaunched.restore())
+        try expectStored(fixture(caffeine: wasOn))
+    }
+
+    @Test(arguments: [MenuBarSwitches.Group.visible, .alwaysHidden])
+    func `moving a picked app takes precedence over cleanup`(group: MenuBarSwitches.Group) throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.showForPick(caffeine))
+        switches.move(caffeine, to: group)
+        switches.endPick()
+        #expect(switches.picked == nil)
+        try expectStored(fixture(caffeine: group == .visible))
+        #expect(!switches.showForPick(caffeine))
+    }
+
+    @Test
+    func `turning a pick off outside ends it and turning it back on makes it visible`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.showForPick(caffeine))
+        store.changeOutside(fixture(caffeine: false))
+        #expect(switches.picked == nil)
+        try expectStored(fixture(caffeine: false))
+        store.changeOutside(fixture())
+        switches.endPick()
+        #expect(switches.hidden.isEmpty)
+        try expectStored(fixture())
+        switches.move(caffeine, to: .hidden)
+        try expectStored(fixture(caffeine: false))
+        #expect(switches.restore())
+        try expectStored(fixture())
+    }
+}

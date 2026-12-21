@@ -34,9 +34,11 @@ final class MenuBarItem: NSObject {
     @objc private func clicked() {
         // During VoiceOver's press, `currentEvent` can be an old click, also one in MenuMan's windows.
         // That press opens the menu: only the menu leads to Settings and Quit, and the hidden bar gets a shortcut.
+        // macOS sends Space in the menu bar as a left click. Only the pointer's place tells them apart.
         if let event = NSApplication.shared.currentEvent, event.type == .leftMouseUp,
            !event.modifierFlags.contains(.control),
-           ProcessInfo.processInfo.systemUptime - event.timestamp < 1, pointerIsInMenuBar
+           ProcessInfo.processInfo.systemUptime - event.timestamp < 1,
+           NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
         {
             onLeftClick(event)
             return
@@ -45,14 +47,5 @@ final class MenuBarItem: NSObject {
         item.menu = menu
         item.button?.performClick(nil)
         item.menu = nil
-    }
-
-    /// macOS sends Space in the menu bar as a left click. Only the pointer's place tells them apart.
-    private var pointerIsInMenuBar: Bool {
-        let pointer = NSEvent.mouseLocation
-        return NSScreen.screens.contains { screen in
-            let bar = HiddenBarPlacement.menuBarFrame(screen: screen.frame, visibleFrame: screen.visibleFrame)
-            return NSMouseInRect(pointer, bar, false)
-        }
     }
 }
