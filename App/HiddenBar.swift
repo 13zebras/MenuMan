@@ -12,6 +12,7 @@ final class HiddenBar: NSObject {
     private var localClicks: Any?
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
+    private var dismissalClick: Int64?
 
     var isVisible: Bool { updates != nil }
 
@@ -35,15 +36,12 @@ final class HiddenBar: NSObject {
         panel.contentView = background
     }
 
-    func show(
-        on screen: NSScreen, centeredAt anchorX: CGFloat, apps: MenuBarApps, preferences: Preferences,
-        statusWindow: NSWindow?,
-    ) {
+    func show(on screen: NSScreen, centeredAt anchorX: CGFloat, apps: MenuBarApps, preferences: Preferences) {
         let placement = HiddenBarPlacement(
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
-            menuBarHeight: NSStatusBar.system.thickness,
         )
         self.apps = apps
+        dismissalClick = nil
         updates = Task {
             let views = Observations {
                 HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
@@ -55,7 +53,7 @@ final class HiddenBar: NSObject {
                 display(view, placement: placement, centeredAt: anchorX)
             }
         }
-        watchClicks(statusWindow: statusWindow)
+        watchClicks()
     }
 
     private func display(_ view: HiddenBarView, placement: HiddenBarPlacement, centeredAt anchorX: CGFloat) {
@@ -89,15 +87,22 @@ final class HiddenBar: NSObject {
         content = nil
     }
 
-    private func watchClicks(statusWindow: NSWindow?) {
+    /// The global monitor can see mouse-down before the status item gets the click. Its window's frame
+    /// doesn't cover copies on other displays, so match the two halves of the click by number.
+    func dismissedByClick(_ mouseUp: NSEvent) -> Bool {
+        defer { dismissalClick = nil }
+        guard let dismissalClick else { return false }
+        return dismissalClick == mouseUp.cgEvent?.getIntegerValueField(.mouseEventNumber)
+    }
+
+    private func watchClicks() {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
-            guard event.window !== self?.panel else { return }
-            // A status click can arrive globally first, without a window. Its mouse-up toggles the bar.
-            if event.type == .leftMouseDown, !event.modifierFlags.contains(.control), let statusWindow,
-               event.window === statusWindow || NSMouseInRect(NSEvent.mouseLocation, statusWindow.frame, false)
-            { return }
-            self?.close()
+            guard let self, event.window !== panel else { return }
+            if event.type == .leftMouseDown {
+                dismissalClick = event.cgEvent?.getIntegerValueField(.mouseEventNumber)
+            }
+            close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in
             outsideClick(event)
