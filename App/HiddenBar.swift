@@ -124,7 +124,8 @@ final class HiddenBar: NSObject {
 
     /// Escape closes the bar, except while a menu is open that gets Escape first: MenuMan's own, or the picked app's.
     private func updateEscape() {
-        escape.set(isVisible && !ownMenuIsOpen && apps?.pickedMenuMayBeOpen == false ? .escape : nil)
+        let menuTakesEscape = ownMenuIsOpen || apps?.menuTakesEscape(barHasKeyboard: keys != nil) != false
+        escape.set(isVisible && !menuTakesEscape ? .escape : nil)
     }
 
     @objc(mouseEntered:) private func mouseEntered(_: NSEvent) {
