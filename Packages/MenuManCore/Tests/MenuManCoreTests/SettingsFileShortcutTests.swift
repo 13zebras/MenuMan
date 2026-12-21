@@ -192,6 +192,8 @@ extension SettingsFileTests {
         install.store.ignoresWrites = false
         #expect(install.switches.restore())
         try install.expectStored(caffeine: true, timer: false)
+        install.relaunch()
+        try install.expectStored(caffeine: true, timer: true, "The request is carried out at the next launch")
     }
 
     @Test

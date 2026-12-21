@@ -31,7 +31,7 @@ final class SettingsInstall {
     let store = FakeStore(fixture())
     let service = FakeLoginItemService()
     let source = FakeSource()
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private(set) var switches: MenuBarSwitches
     private(set) var apps: MenuBarApps
     private(set) var preferences: Preferences

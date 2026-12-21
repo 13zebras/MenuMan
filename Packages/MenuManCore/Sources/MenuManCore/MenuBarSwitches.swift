@@ -35,8 +35,14 @@ public final class MenuBarSwitches {
     private(set) var picked: String?
     public private(set) var isShowingEverything = false
 
-    /// An explicit request to show an app can fail even when MenuMan never hid it.
-    private var waitingToShow: Set<String> = []
+    /// An explicit request to show an app can fail even when MenuMan never hid it. Saved, since the saved lists
+    /// already have the app as visible. A quit doesn't carry these out: the next launch does.
+    private var waitingToShow: Set<String> {
+        didSet {
+            guard waitingToShow != oldValue else { return }
+            defaults.set(waitingToShow.sorted(), forKey: Keys.waitingToShow)
+        }
+    }
 
     /// Switches MenuMan turned off and must restore, even after a crash.
     private var toTurnOn: Set<String> {
@@ -60,6 +66,7 @@ public final class MenuBarSwitches {
         static let toTurnOn = "appsToTurnOn"
         static let sorted = "sortedApps"
         static let toTurnOff = "appsToTurnOff"
+        static let waitingToShow = "appsWaitingToShow"
     }
 
     @ObservationIgnored let store: any SwitchStore
@@ -75,6 +82,7 @@ public final class MenuBarSwitches {
         alwaysHidden = defaults.stringArray(forKey: Keys.alwaysHidden) ?? []
         toTurnOn = Set(defaults.stringArray(forKey: Keys.toTurnOn) ?? [])
         toTurnOff = Set(defaults.stringArray(forKey: Keys.toTurnOff) ?? [])
+        waitingToShow = Set(defaults.stringArray(forKey: Keys.waitingToShow) ?? [])
         sorted = defaults.stringArray(forKey: Keys.sorted).map(Set.init)
     }
 
@@ -133,11 +141,11 @@ public final class MenuBarSwitches {
         showOrWait(group == .visible ? [bundleID] : [])
     }
 
-    /// Applies the lists, and turns these apps on. After any failure, also without access, they wait for the next
-    /// update that works.
+    /// Applies the lists, and turns these apps on. They wait first, since the last switch values that MenuMan read
+    /// can be old. `forgetRestored` ends the wait.
     private func showOrWait(_ bundleIDs: Set<String>) {
-        applyLists(turningOn: bundleIDs)
-        if updateProblem != nil { waitingToShow.formUnion(bundleIDs.filter { isAllowed[$0] != true }) }
+        waitingToShow.formUnion(bundleIDs)
+        applyLists()
     }
 
     /// Takes these apps as sorted, so that only later ones are new. Does nothing after the first time.
@@ -148,7 +156,10 @@ public final class MenuBarSwitches {
     /// Makes the switches match the lists, and starts to notice outside changes. For launch, after sleep, and after the
     /// folder grant is given.
     public func applyLists() {
-        applyLists(turningOn: [])
+        store.watch { [weak self] in self?.switchesChanged() }
+        update { apps in applyVisibility(in: &apps) }
+        // Something else may have changed a switch during the update.
+        if updateProblem == nil { switchesChanged() }
     }
 
     public func setShowingEverything(_ show: Bool) {
@@ -198,16 +209,6 @@ public final class MenuBarSwitches {
         applyLists()
         // Another writer can overwrite a whole batch of switches.
         if updateProblem == .writeFailed { applyLists() }
-    }
-
-    private func applyLists(turningOn bundleIDs: Set<String>) {
-        store.watch { [weak self] in self?.switchesChanged() }
-        update { apps in
-            turnOn(bundleIDs, in: &apps)
-            applyVisibility(in: &apps)
-        }
-        // Something else may have changed a switch during the update.
-        if updateProblem == nil { switchesChanged() }
     }
 
     /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
@@ -313,7 +314,8 @@ public final class MenuBarSwitches {
 
     /// Once a switch is back on, any later switch-off is a new change, even during Show Everything.
     private func forgetRestored(_ isAllowed: [String: Bool]) {
-        waitingToShow = waitingToShow.filter { isAllowed[$0] != true }
+        // An app without a switch has nothing to wait for.
+        waitingToShow = waitingToShow.filter { isAllowed[$0] == false }
         toTurnOn = toTurnOn.filter { isAllowed[$0] != true }
         toTurnOff = toTurnOff.filter { isAllowed[$0] != false && group(of: $0) != .visible }
     }
@@ -328,6 +330,7 @@ public extension MenuBarSwitches {
         // A pick belongs to the old lists. Its icon is hidden below, if the app is still in a list.
         picked = nil
         sorted?.formUnion(listed)
+        waitingToShow.subtract(listed)
         hidden = newHidden
         alwaysHidden = newAlwaysHidden
         showOrWait(removed)
