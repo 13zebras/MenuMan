@@ -53,7 +53,7 @@ public struct Shortcut: Equatable, Sendable {
     }
 
     /// Whether both are the same key press. The label of the key can differ between two keyboard layouts.
-    func isSameKeyPress(as other: Shortcut?) -> Bool {
+    public func isSameKeyPress(as other: Shortcut?) -> Bool {
         keyCode == other?.keyCode && modifiers == other?.modifiers
     }
 

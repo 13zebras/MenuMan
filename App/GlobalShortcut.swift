@@ -33,6 +33,12 @@ final class GlobalShortcut {
         Self.all[id] = self
     }
 
+    /// For the saved shortcut, at launch. One that another app has stays this one's, so that no other shortcut of
+    /// MenuMan takes it while it is saved here. It works once it is free and a recording ends.
+    func start(with saved: Shortcut?) {
+        if !set(saved), let saved, !anotherHas(saved) { shortcut = saved }
+    }
+
     /// - Returns: False if the shortcut can't be used. The one that worked before then goes on working.
     @discardableResult
     func set(_ new: Shortcut?) -> Bool {
@@ -51,7 +57,7 @@ final class GlobalShortcut {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         hotKey = nil
         guard let shortcut, !Self.isSuspended else { return true }
-        guard !Self.all.values.contains(where: { $0 !== self && $0.shortcut == shortcut }) else { return false }
+        guard !anotherHas(shortcut) else { return false }
         let modifiers = [(NSEvent.ModifierFlags.command, cmdKey), (.shift, shiftKey), (.option, optionKey),
                          (.control, controlKey)]
             .reduce(0) { shortcut.modifiers.contains($1.0) ? $0 | $1.1 : $0 }
@@ -60,6 +66,11 @@ final class GlobalShortcut {
             UInt32(shortcut.keyCode), UInt32(modifiers), EventHotKeyID(signature: 0x4D4D_414E, id: id),
             GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &hotKey,
         ) == noErr
+    }
+
+    /// The label of the key doesn't count: a file and the recorder can name the same key differently.
+    private func anotherHas(_ shortcut: Shortcut) -> Bool {
+        Self.all.values.contains { $0 !== self && shortcut.isSameKeyPress(as: $0.shortcut) }
     }
 
     private static func installHandler() {

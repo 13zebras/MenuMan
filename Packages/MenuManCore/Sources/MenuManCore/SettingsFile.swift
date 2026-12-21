@@ -135,15 +135,15 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         let takesOver = hiddenBarShortcut?.isSameKeyPress(as: old) == true
         if takesOver { _ = setShowEverythingShortcut(nil) }
         if setHiddenBarShortcut(hiddenBarShortcut) { preferences.hiddenBarShortcut = hiddenBarShortcut }
-        if setShowEverythingShortcut(showEverythingShortcut) {
+        // What stays saved for the hidden bar is taken, even if it isn't registered: macOS can have refused it at
+        // launch, and it can be free now.
+        let isTaken = showEverythingShortcut?.isSameKeyPress(as: preferences.hiddenBarShortcut) == true
+        if setShowEverythingShortcut(showEverythingShortcut), !isTaken {
             preferences.showEverythingShortcut = showEverythingShortcut
         } else if takesOver {
-            // Show Everything loses its old one only if the hidden bar got it.
-            if preferences.hiddenBarShortcut?.isSameKeyPress(as: old) == true {
-                preferences.showEverythingShortcut = nil
-            } else {
-                _ = setShowEverythingShortcut(old)
-            }
+            // Show Everything loses its old one only if the hidden bar got it, or if macOS refuses it now.
+            let barGotIt = preferences.hiddenBarShortcut?.isSameKeyPress(as: old) == true
+            if barGotIt || !setShowEverythingShortcut(old) { preferences.showEverythingShortcut = nil }
         }
         if let startAtLogin, startAtLogin != Self.startsAtLogin(loginItem) { loginItem.setOn(startAtLogin) }
     }

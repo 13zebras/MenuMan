@@ -37,7 +37,7 @@ final class SettingsInstall {
     private(set) var loginItem: LoginItem
     /// What the hidden bar and Show Everything hold, as the two `GlobalShortcut` do: neither takes what the other
     /// holds, and one that is refused keeps its old shortcut.
-    private(set) var held: [Shortcut?] = [nil, nil]
+    var held: [Shortcut?] = [nil, nil]
     /// Whether macOS refuses a shortcut, for the hidden bar (0) or Show Everything (1).
     var refuses: (Int, Shortcut) -> Bool = { _, _ in false }
 
@@ -74,7 +74,7 @@ final class SettingsInstall {
     var saved: [Shortcut?] { [preferences.hiddenBarShortcut, preferences.showEverythingShortcut] }
 
     private func hold(_ shortcut: Shortcut?, at index: Int) -> Bool {
-        if let shortcut, held[1 - index] == shortcut || refuses(index, shortcut) { return false }
+        if let shortcut, shortcut.isSameKeyPress(as: held[1 - index]) || refuses(index, shortcut) { return false }
         held[index] = shortcut
         return true
     }

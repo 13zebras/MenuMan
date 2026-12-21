@@ -62,8 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
             },
         )
-        hiddenBarShortcut.set(preferences.hiddenBarShortcut)
-        showEverythingShortcut.set(preferences.showEverythingShortcut)
+        hiddenBarShortcut.start(with: preferences.hiddenBarShortcut)
+        showEverythingShortcut.start(with: preferences.showEverythingShortcut)
         switches.applyLists()
         apps.refresh()
         openSetupForMissingPermissions()

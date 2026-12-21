@@ -56,6 +56,30 @@ extension SettingsFileTests {
         try install.importFile(valid)
         #expect(install.held == [keyF5, keyB], "A swap of which one half is refused")
         #expect(install.saved == [keyF5, keyB])
+
+        install.record(hiddenBar: keyF6, showEverything: keyB)
+        install.refuses = { _, _ in true }
+        try install.importFile(valid)
+        #expect(install.held == [keyF6, nil], "Both are refused, and macOS no longer gives the old one back")
+        #expect(install.saved == [keyF6, nil])
+    }
+
+    @Test
+    func `a shortcut that stays saved for the hidden bar isn't given to Show Everything`() throws {
+        let install = try install()
+        install.record(hiddenBar: keyF6, showEverything: nil)
+        // Saved, but not registered: another app had it at launch, and it is free now.
+        install.held = [nil, nil]
+        install.refuses = { [keyB] _, shortcut in shortcut == keyB }
+        try install.importFile("""
+        {
+          "version": 1, "hiddenApps": [], "alwaysHiddenApps": [],
+          "hiddenBarShortcut": {"keyCode": 11, "modifiers": ["control", "option"], "key": "B"},
+          "showEverythingShortcut": {"keyCode": 97, "modifiers": [], "key": "F6"}
+        }
+        """)
+        #expect(install.saved == [keyF6, nil])
+        try install.importFile(install.file.data())
     }
 }
 
