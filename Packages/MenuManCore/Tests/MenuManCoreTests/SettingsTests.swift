@@ -87,6 +87,53 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
     }
 
+    @Test(arguments: [true, false])
+    func `quitting or crashing during Show Everything preserves the original switches`(quit: Bool) throws {
+        let store = FakeStore(fixture(timer: false))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .alwaysHidden)
+        switches.setShowingEverything(true)
+        #expect(try text(store.data) == text(fixture()))
+        if quit {
+            #expect(switches.restore())
+            #expect(try text(store.data) == text(fixture(timer: false)))
+        }
+        let next = MenuBarSwitches(store: store, defaults: defaults)
+        next.applyLists()
+        #expect(!next.isShowingEverything)
+        #expect(try text(store.data) == text(fixture(caffeine: false, timer: false)))
+        #expect(next.restore())
+        #expect(try text(store.data) == text(fixture(timer: false)))
+    }
+
+    @Test
+    func `a pending switch-off just before quitting Show Everything is respected`() throws {
+        let store = FakeStore(fixture())
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        store.data = fixture(caffeine: false)
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture(caffeine: false)))
+    }
+
+    @Test
+    func `the Show Everything shortcut is saved independently of the hidden bar shortcut`() throws {
+        let settings = Preferences(defaults: defaults)
+        #expect(settings.showEverythingShortcut == nil)
+        let show = try #require(Shortcut(keyCode: 11, modifiers: [.control, .option], characters: "b"))
+        settings.showEverythingShortcut = show
+        settings.hiddenBarShortcut = Shortcut(keyCode: 49, modifiers: .option, characters: " ")
+        let next = Preferences(defaults: defaults)
+        #expect(next.showEverythingShortcut == show)
+        next.showEverythingShortcut = nil
+        #expect(Preferences(defaults: defaults).showEverythingShortcut == nil)
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == settings.hiddenBarShortcut)
+    }
+
     /// A value from a launch argument, as the UI tests give, would otherwise become a saved setting.
     @Test
     func `reading the settings saves nothing`() throws {

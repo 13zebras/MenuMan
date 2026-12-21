@@ -18,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let preferences = Preferences(defaults: .standard)
     let loginItem = LoginItem(service: SMAppService.mainApp, defaults: .standard)
     private(set) lazy var hiddenBarShortcut = GlobalShortcut { [weak self] in self?.openHiddenBar() }
+    private(set) lazy var showEverythingShortcut = GlobalShortcut { [switches] in
+        switches.setShowingEverything(!switches.isShowingEverything)
+    }
+
     private var menuBarItem: MenuBarItem?
     let hiddenBar = HiddenBar()
     private var emptyMenuBarClicks: EmptyMenuBarClicks?
@@ -54,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
         )
         hiddenBarShortcut.set(preferences.hiddenBarShortcut)
+        showEverythingShortcut.set(preferences.showEverythingShortcut)
         switches.applyLists()
         apps.refresh()
         openSetupForMissingPermissions()
@@ -71,12 +76,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarItem = item
         Task {
             // Without a permission, MenuMan doesn't work, so its mark goes before that of the new apps.
-            for await (icon, mark) in Observations({ [preferences, permissions, apps] in
+            for await (icon, mark, showingEverything) in Observations({ [preferences, permissions, apps, switches] in
                 let mark: MenuBarIcon.Mark? = !permissions.missing.isEmpty ? .missingPermission
                     : apps.hasNewApps ? .newApps : nil
-                return (preferences.icon, mark)
+                return (preferences.icon, mark, switches.isShowingEverything)
             }) {
-                item.show(icon, mark: mark)
+                item.show(icon, mark: mark, showingEverything: showingEverything)
             }
         }
     }
@@ -112,10 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         terminationSignal?.cancel()
         if !switches.restore() {
             let alert = NSAlert()
-            alert.messageText = "Some hidden apps stay hidden after \(MenuManApp.name) quits"
+            alert.messageText = "\(MenuManApp.name) couldn’t restore all menu bar switches"
             alert.informativeText = """
             \(switches.problem?.localizedDescription ?? "")
-            Turn them on in System Settings > Menu Bar > Menu Bar Controls, or open \(MenuManApp.name) again.
+            Check them in System Settings > Menu Bar > Menu Bar Controls, or open \(MenuManApp.name) again.
             """
             NSApplication.shared.activate()
             alert.runModal()

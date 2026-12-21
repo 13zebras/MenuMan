@@ -1,4 +1,5 @@
 import Foundation
+@testable import MenuManCore
 
 let caffeine = "net.domzilla.caffeine"
 let timer = "com.example.timer"
@@ -43,4 +44,53 @@ func text(_ plist: Data) throws -> String? {
     let value = try PropertyListSerialization.propertyList(from: plist, format: nil)
     let xml = try PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0)
     return String(bytes: xml, encoding: .utf8)
+}
+
+@MainActor
+final class FakeStore: SwitchStore {
+    var data: Data
+    var problem: SwitchProblem?
+    var writeProblem: SwitchProblem?
+    var ignoresWrites = false
+    var writes = 0
+    /// Runs once, between a write and the read that checks it.
+    var afterWrite: (() -> Void)?
+    private(set) var onChange: (() -> Void)?
+    var hasAccess: Bool { problem != .noAccess }
+
+    init(_ data: Data) {
+        self.data = data
+    }
+
+    func read() throws -> Data {
+        if let problem { throw problem }
+        return data
+    }
+
+    func write(_ data: Data) throws {
+        if let problem = problem ?? writeProblem { throw problem }
+        writes += 1
+        if !ignoresWrites { self.data = data }
+        afterWrite?()
+        afterWrite = nil
+    }
+
+    func watch(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+    }
+
+    func stopWatching() {
+        onChange = nil
+    }
+
+    /// As System Settings, or another app, would.
+    func changeOutside(_ data: Data) {
+        self.data = data
+        reportChange()
+    }
+
+    /// The real one does this after each change, MenuMan's own included, once MenuMan is done with it.
+    func reportChange() {
+        onChange?()
+    }
 }

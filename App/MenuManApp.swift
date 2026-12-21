@@ -9,6 +9,7 @@ struct MenuManApp: App {
             SettingsView(
                 preferences: delegate.preferences, loginItem: delegate.loginItem,
                 hiddenBarShortcut: delegate.hiddenBarShortcut,
+                showEverythingShortcut: delegate.showEverythingShortcut,
             )
         }
     }

@@ -6,6 +6,7 @@ import SwiftUI
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut?
     @State private var monitor: Any?
+    private static var stopRecording: (() -> Void)?
 
     var body: some View {
         HStack {
@@ -23,6 +24,9 @@ struct ShortcutRecorder: View {
     }
 
     private func start() {
+        // Only one recorder can receive the next key press.
+        Self.stopRecording?()
+        Self.stopRecording = stop
         // A registered shortcut never reaches this window, so the user couldn't choose the same one again.
         GlobalShortcut.isSuspended = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -44,6 +48,7 @@ struct ShortcutRecorder: View {
         guard let monitor else { return }
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
+        Self.stopRecording = nil
         GlobalShortcut.isSuspended = false
     }
 }

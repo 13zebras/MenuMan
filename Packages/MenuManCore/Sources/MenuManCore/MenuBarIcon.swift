@@ -21,8 +21,8 @@ public enum MenuBarIcon: String, CaseIterable, Sendable {
 
     /// A template image, so that macOS colours it for light and dark menu bars. Its size is the same with and without a
     /// mark, so that the icons next to it stay in place.
-    public func image(mark: Mark?) -> NSImage {
-        let icon = Self.symbol(symbolName, size: 15)
+    public func image(mark: Mark?, showingEverything: Bool = false) -> NSImage {
+        let icon = Self.symbol(showingEverything ? "eye.fill" : symbolName, size: 15)
         let badge = mark.map {
             switch $0 {
             case .newApps: Self.symbol("circle.fill", size: 5)

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
     let hiddenBarShortcut: GlobalShortcut
+    let showEverythingShortcut: GlobalShortcut
 
     var body: some View {
         Form {
@@ -43,7 +44,16 @@ struct SettingsView: View {
                 Text("Hidden bar shortcut")
                 Text("Opens and closes the hidden bar from every app.")
             }
-            if let refused = hiddenBarShortcut.refused {
+            LabeledContent {
+                ShortcutRecorder(shortcut: Binding(
+                    get: { preferences.showEverythingShortcut },
+                    set: { if showEverythingShortcut.set($0) { preferences.showEverythingShortcut = $0 } },
+                ))
+            } label: {
+                Text("Show Everything shortcut")
+                Text("Shows or hides all apps in Hidden and Always Hidden.")
+            }
+            if let refused = hiddenBarShortcut.refused ?? showEverythingShortcut.refused {
                 Label(
                     "\(refused.description) can't be used. Another app or another shortcut uses it.",
                     systemImage: "exclamationmark.triangle.fill",

@@ -28,6 +28,10 @@ struct MenuContent: View {
             NSApplication.shared.activate()
             openSettings()
         }
+        Toggle("Show Everything", isOn: Binding(
+            get: { delegate.switches.isShowingEverything },
+            set: delegate.switches.setShowingEverything,
+        ))
         Divider()
         Button("Quit \(MenuManApp.name)") {
             NSApplication.shared.terminate(nil)
