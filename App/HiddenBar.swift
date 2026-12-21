@@ -25,6 +25,8 @@ final class HiddenBar: NSObject {
     private var closing = HiddenBarClosing()
     private var timer: Task<Void, Never>?
     private var pointerIsInside = false
+    /// Only while it is open.
+    private var textInputMenu: NSMenu?
     /// The bar takes the keyboard only after the shortcut, and gives it up at a pick, so Escape reaches it this way.
     private lazy var escape = GlobalShortcut { [weak self] in self?.close() }
 
@@ -70,7 +72,9 @@ final class HiddenBar: NSObject {
             let states = Observations {
                 (
                     HiddenBarView(
-                        entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
+                        entries: apps.hidden.map(HiddenBarEntry.app)
+                            + (preferences.showsTextInput ? [.textInput] : []),
+                        style: preferences.barStyle, spacing: preferences.barSpacing,
                         message: apps.pickMessage, bar: self,
                     ),
                     preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
@@ -86,7 +90,7 @@ final class HiddenBar: NSObject {
                 }
                 // While the bar stays open after a pick, Escape belongs to the picked app's menu. That menu is open
                 // a quarter of a second before MenuMan hears of it, so the bar lets go of Escape at the press.
-                escape.set(menuIsOpen ? nil : .escape)
+                escape.set(menuIsOpen || textInputMenu != nil ? nil : .escape)
                 // After the shortcut, the first entry is chosen, so that Return opens it at once.
                 view.selection = keys != nil ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
@@ -121,8 +125,8 @@ final class HiddenBar: NSObject {
         timer?.cancel()
         timer = nil
         // The time must not end a pick before its menu opens, or take its message away.
-        guard isVisible, !pointerIsInside, let apps, !apps.isPicking, apps.pickMessage == nil,
-              let delay = closing.delay else { return }
+        guard isVisible, !pointerIsInside, textInputMenu == nil, let apps, !apps.isPicking,
+              apps.pickMessage == nil, let delay = closing.delay else { return }
         timer = Task {
             guard await (try? Task.sleep(for: delay)) != nil else { return }
             close()
@@ -144,22 +148,53 @@ final class HiddenBar: NSObject {
         if isVisible, !panel.isOnActiveSpace { close() }
     }
 
-    func pick(_ app: MenuBarApp) {
-        apps?.pick(app) { [weak self] in
-            // Release the panel's keyboard focus before a menu in another process takes it.
-            // Otherwise closing that menu can return the keyboard to the now hidden panel.
-            guard let self else { return }
-            stopWatchingKeys()
-            guard panel.isKeyWindow else { return }
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
-        } onOpen: { [weak self] in
-            guard let self, closing.onPick else { return }
-            close()
+    func pick(_ entry: HiddenBarEntry) {
+        switch entry {
+        case let .app(app):
+            apps?.pick(app) { [weak self] in
+                self?.handOverKeyboard()
+            } onOpen: { [weak self] in
+                guard let self, closing.onPick else { return }
+                close()
+            }
+        case .textInput: openTextInputMenu()
         }
     }
 
+    /// Releases the panel's keyboard focus before a menu takes it.
+    /// Otherwise closing that menu can return the keyboard to the now hidden panel.
+    private func handOverKeyboard() {
+        stopWatchingKeys()
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+    }
+
+    private func openTextInputMenu() {
+        // The app in front has the keyboard again when the menu closes, so the emoji go to it.
+        handOverKeyboard()
+        let menu = TextInputMenu.make(emojiTarget: EmojiPicker.target) { [weak self] in
+            guard let self, closing.onPick else { return }
+            close()
+        }
+        textInputMenu = menu
+        // Escape closes the menu first, and the time waits for it.
+        escape.set(nil)
+        restartTimer()
+        // The entry is the last one: the lowest of the list, and the rightmost of the row.
+        let view = panel.contentView
+        let isRow = content?.rootView.style == .horizontal
+        let left = isRow ? (view?.bounds.maxX ?? 0) - menu.size.width : 0
+        // Without a view, Accessibility doesn't list the menu. This returns when the menu has closed.
+        menu.popUp(positioning: nil, at: NSPoint(x: left, y: 0), in: view)
+        textInputMenu = nil
+        guard isVisible else { return }
+        escape.set(apps?.pickedMenuMayBeOpen == true ? nil : .escape)
+        restartTimer()
+    }
+
     @objc func close() {
+        textInputMenu?.cancelTracking()
         apps?.barClosed()
         apps = nil
         updates?.cancel()

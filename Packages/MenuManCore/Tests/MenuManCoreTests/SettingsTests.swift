@@ -97,6 +97,13 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).barClosing.delay == .seconds(25))
     }
 
+    @Test
+    func `the Text Input entry is off until it is turned on, and survives a relaunch`() {
+        #expect(!Preferences(defaults: defaults).showsTextInput)
+        Preferences(defaults: defaults).showsTextInput = true
+        #expect(Preferences(defaults: defaults).showsTextInput)
+    }
+
     /// A value from a launch argument, as the UI tests give, would otherwise become a saved setting.
     @Test
     func `reading the settings saves nothing`() throws {

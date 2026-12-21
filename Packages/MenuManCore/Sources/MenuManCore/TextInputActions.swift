@@ -1,9 +1,12 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import os
 
 /// Emoji & Symbols, for the app that has the keyboard. Selecting its input source shows nothing on macOS 27.3.
 public enum EmojiPicker {
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "textInput")
+
     /// The app that gets the emoji. Read it when the entry is picked, before the bar closes.
     @MainActor public static var target: pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -16,8 +19,10 @@ public enum EmojiPicker {
     public nonisolated static func open(in target: pid_t) async {
         if let item = menuItem(in: target) {
             // A press can time out and still work, so a failure here has no second attempt.
-            AXUIElementPerformAction(item, kAXPressAction as CFString)
+            let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+            log.notice("Emoji & Symbols: pressed the menu item of process \(target), result \(result.rawValue)")
         } else {
+            log.notice("Emoji & Symbols: process \(target) has no menu item, so Globe-E is sent")
             // Globe-E, for an app without the menu item. It closes a picker that is already open.
             for keyDown in [true, false] {
                 let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_E), keyDown: keyDown)
@@ -29,7 +34,7 @@ public enum EmojiPicker {
 
     /// The app's own Edit > Emoji & Symbols item. AppKit names an item after its action, in every language.
     private static func menuItem(in pid: pid_t) -> AXUIElement? {
-        guard let bar = value(of: kAXMenuBarAttribute, in: AXUIElementCreateApplication(pid)),
+        guard let bar = WorkspaceApps.value(of: kAXMenuBarAttribute, in: AXUIElementCreateApplication(pid)),
               CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
         // swiftlint:disable:next force_cast
         return find(in: bar as! AXUIElement, levels: 3)
@@ -37,22 +42,18 @@ public enum EmojiPicker {
 
     /// The menu bar's children are the menu titles, theirs the menus, and theirs the items. Submenus are left out.
     private static func find(in element: AXUIElement, levels: Int) -> AXUIElement? {
-        if value(of: kAXIdentifierAttribute, in: element) as? String == "orderFrontCharacterPalette:" { return element }
-        guard levels > 0, let children = value(of: kAXChildrenAttribute, in: element) as? [AXUIElement] else {
+        if WorkspaceApps
+            .value(of: kAXIdentifierAttribute, in: element) as? String ==
+            "orderFrontCharacterPalette:" { return element }
+        guard levels > 0,
+              let children = WorkspaceApps.value(of: kAXChildrenAttribute, in: element) as? [AXUIElement]
+        else {
             return nil
         }
         for child in children {
             if let item = find(in: child, levels: levels - 1) { return item }
         }
         return nil
-    }
-
-    private static func value(of attribute: String, in element: AXUIElement) -> CFTypeRef? {
-        // Each element has its own timeout. The default is several seconds.
-        AXUIElementSetMessagingTimeout(element, 1)
-        var value: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
-        return value
     }
 }
 

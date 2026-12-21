@@ -76,6 +76,13 @@ struct SettingsView: View {
                 Text("Close only when you close it")
                 Text("Keeps the hidden bar open until you press Escape, or repeat the action that opened it.")
             }
+            Toggle(isOn: $preferences.showsTextInput) {
+                Text("Text Input in the hidden bar")
+                Text("""
+                Adds an entry for the input sources, Emoji & Symbols, and Keyboard Viewer, for when the Text Input \
+                icon of macOS is turned off.
+                """)
+            }
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
                 Text("Start at login")
                 Text("Opens \(MenuManApp.name) when you log in to your Mac.")
