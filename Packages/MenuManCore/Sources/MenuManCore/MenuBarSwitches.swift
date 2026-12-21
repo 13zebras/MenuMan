@@ -131,7 +131,6 @@ public final class MenuBarSwitches {
         }
         // Something else may have changed a switch during the update.
         if problem == nil { switchesChanged() }
-        if picked == nil, problem == nil { defaults.removeObject(forKey: Keys.picked) }
     }
 
     /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
@@ -189,6 +188,9 @@ public final class MenuBarSwitches {
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) -> Void) {
+        defer {
+            if picked == nil, problem == nil { defaults.removeObject(forKey: Keys.picked) }
+        }
         do {
             var apps = try TrackedApps(data: store.read())
             let before = apps.isAllowed

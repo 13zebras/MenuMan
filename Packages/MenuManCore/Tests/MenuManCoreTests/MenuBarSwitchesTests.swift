@@ -390,5 +390,9 @@ extension MenuBarSwitchesTests {
         switches.endPick()
         #expect(switches.hidden.isEmpty)
         try expectStored(fixture())
+        switches.move(caffeine, to: .hidden)
+        try expectStored(fixture(caffeine: false))
+        #expect(switches.restore())
+        try expectStored(fixture())
     }
 }

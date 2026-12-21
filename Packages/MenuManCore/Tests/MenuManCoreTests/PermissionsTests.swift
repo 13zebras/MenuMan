@@ -34,6 +34,26 @@ final class PermissionsTests {
     }
 
     @Test
+    func `a pick sees Accessibility granted before the next refresh`() async {
+        source.running = [RunningApp(
+            bundleID: caffeine,
+            processID: 1,
+            url: URL(filePath: "/Applications/Caffeine.app"),
+        )]
+        give(.controlCenterFolder)
+        await check()
+        switches.move(caffeine, to: .hidden)
+        give(.accessibility)
+        source.events.continuation.yield(.opened)
+        source.events.continuation.yield(.closed)
+        apps.pick(apps.hidden[0]) {}
+        await apps.picking?.value
+        #expect(permissions.missing.isEmpty)
+        #expect(source.presses == 1)
+        #expect(apps.pickMessage == nil)
+    }
+
+    @Test
     func `on the first launch, both are missing`() async {
         #expect(permissions.missing == [.accessibility, .controlCenterFolder])
         await check()
