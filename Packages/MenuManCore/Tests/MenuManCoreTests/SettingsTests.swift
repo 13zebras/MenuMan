@@ -109,6 +109,26 @@ final class SettingsTests {
     }
 
     @Test
+    func `moving apps during Show Everything takes effect when it ends`() throws {
+        let store = FakeStore(fixture())
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        let apps = MenuBarApps(switches: switches, source: FakeSource(), ownBundleID: nil)
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.setShowingEverything(true)
+        let writes = store.writes
+        switches.dropInHidden(timer, at: 0, in: apps.hidden)
+        #expect(apps.hidden.map(\.id) == [timer, caffeine])
+        switches.move(caffeine, to: .visible)
+        #expect(store.writes == writes)
+        switches.setShowingEverything(false)
+        #expect(apps.hidden.map(\.id) == [timer])
+        #expect(try text(store.data) == text(fixture(timer: false)))
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture()))
+    }
+
+    @Test
     func `a pending switch-off just before quitting Show Everything is respected`() throws {
         let store = FakeStore(fixture())
         let switches = MenuBarSwitches(store: store, defaults: defaults)
@@ -132,6 +152,16 @@ final class SettingsTests {
         next.showEverythingShortcut = nil
         #expect(Preferences(defaults: defaults).showEverythingShortcut == nil)
         #expect(Preferences(defaults: defaults).hiddenBarShortcut == settings.hiddenBarShortcut)
+    }
+
+    @Test
+    func `what closes the hidden bar survives a relaunch`() {
+        let settings = Preferences(defaults: defaults)
+        settings.barClosing.onPick = false
+        settings.barClosing.afterSeconds = true
+        settings.barClosing.seconds = 25
+        #expect(Preferences(defaults: defaults).barClosing == settings.barClosing)
+        #expect(Preferences(defaults: defaults).barClosing.delay == .seconds(25))
     }
 
     /// A value from a launch argument, as the UI tests give, would otherwise become a saved setting.

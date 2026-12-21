@@ -20,6 +20,15 @@ public struct Shortcut: Equatable, Sendable {
         123: "←", 124: "→", 125: "↓", 126: "↑",
     ]
 
+    /// Not for the user to choose. It closes the hidden bar, and is taken from the other apps only while that is open.
+    public static let escape = Shortcut(keyCode: 53, modifiers: [], key: "⎋")
+
+    private init(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, key: String) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.key = key
+    }
+
     /// Nil for a key press that can't be a shortcut: one that would also type text, or a modifier key alone.
     ///
     /// - Parameter characters: What the key types without modifiers, from `NSEvent.characters(byApplyingModifiers:)`.

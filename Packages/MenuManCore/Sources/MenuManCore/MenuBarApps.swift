@@ -183,6 +183,12 @@ public final class MenuBarApps {
         }
     }
 
+    /// From a pick until its menu has closed, or the pick has failed.
+    public var isPicking: Bool { switches.picked != nil }
+
+    /// From the press on the picked app's icon until its menu has closed, or the press has failed.
+    public var pickedMenuMayBeOpen: Bool { phase == .manual ? manualItemOpen : owner != nil }
+
     public func barClosed() {
         barDismissed = true
         if phase == .waiting { cancelPick() }

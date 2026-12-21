@@ -8,47 +8,6 @@ private let untracked = "com.example.untracked"
 private let snitch = "at.obdev.littlesnitch"
 
 @MainActor
-final class FakeSource: AppSource {
-    var hasAccessibility = true
-    var running: [RunningApp] = [] {
-        didSet { onChange?() }
-    }
-
-    var iconOwners: Set<String> = []
-    var events = AsyncStream<IconEvent>.makeStream()
-    private(set) var presses = 0
-
-    func openIcon(in _: [pid_t]) -> AsyncStream<IconEvent> {
-        presses += 1
-        return events.stream
-    }
-
-    var installed: [String: String] = [
-        caffeine: "/Applications/Caffeine.app",
-        timer: "/Users/me/Applications/Alarm.app",
-    ]
-    private(set) var asked: [String] = []
-    private var onChange: (() -> Void)?
-
-    func watch(onChange: @escaping @MainActor () -> Void) {
-        self.onChange = onChange
-    }
-
-    func withIcons(_ apps: [RunningApp]) async -> Set<String> {
-        asked = apps.map(\.bundleID)
-        return iconOwners.intersection(asked)
-    }
-
-    func url(of bundleID: String) -> URL? {
-        installed[bundleID].map { URL(filePath: $0) }
-    }
-}
-
-private func app(_ bundleID: String) -> RunningApp {
-    RunningApp(bundleID: bundleID, processID: 1, url: URL(filePath: "/Running/\(bundleID).app"))
-}
-
-@MainActor
 final class MenuBarAppsTests {
     private let store = FakeStore(fixture())
     private let source = FakeSource()
@@ -72,12 +31,6 @@ final class MenuBarAppsTests {
         apps.refresh()
         await apps.reading?.value
         return (apps, switches)
-    }
-
-    /// macOS's settings, with only these apps, all switched on.
-    private func tracked(_ bundleIDs: [String]) throws -> Data {
-        let records: [[String: Any]] = bundleIDs.flatMap { [["bundle": ["_0": $0]], ["isAllowed": true]] }
-        return try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
     }
 
     @Test
@@ -144,20 +97,25 @@ final class MenuBarAppsTests {
         source.events.continuation.yield(.opened)
         var opened = false
         apps.pick(entry) {
+            #expect(apps.isPicking && apps.pickedMenuMayBeOpen)
             apps.barClosed()
             opened = true
             switches.setShowingEverything(!show)
             switches.setShowingEverything(show)
             #expect(switches.picked == caffeine)
             #expect(switches.isAllowed[caffeine] == true)
+            #expect(apps.hidden == [entry])
             if quit {
                 self.source.running = []
             } else {
                 self.source.events.continuation.yield(.closed)
             }
         }
+        // The time of a bar that stays open waits for the pick, and Escape for its menu.
+        #expect(apps.isPicking && !apps.pickedMenuMayBeOpen)
         await apps.picking?.value
         #expect(opened)
+        #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
         #expect(apps.pickMessage == nil)
         #expect(switches.isAllowed[caffeine] == show)
     }
@@ -194,6 +152,50 @@ final class MenuBarAppsTests {
         #expect(apps.hidden.map(\.id) == [caffeine])
         switches.move(caffeine, to: .visible)
         #expect(apps.hidden.isEmpty)
+    }
+}
+
+extension MenuBarAppsTests {
+    @Test
+    func `dropping into Hidden uses the displayed gap and keeps missing apps across launches`() async {
+        let (apps, switches) = await launch()
+        let missing = "com.example.deleted"
+        switches.move(missing, to: .hidden)
+        switches.dropInHidden(timer, at: 0, in: apps.hidden)
+        switches.move(caffeine, to: .alwaysHidden)
+        switches.dropInHidden(caffeine, at: 0, in: apps.hidden)
+        #expect(switches.hidden == [missing, caffeine, timer])
+        #expect(switches.alwaysHidden.isEmpty)
+        #expect(store.writes == 2)
+        #expect(await launch().1.hidden == [missing, caffeine, timer])
+    }
+
+    @Test
+    func `reordering in either direction keeps the other apps in order without writing switches`() async {
+        source.installed[untracked] = "/Applications/New.app"
+        let (apps, switches) = await launch()
+        for id in [caffeine, timer, untracked] { switches.move(id, to: .hidden) }
+        let writes = store.writes
+        switches.dropInHidden(caffeine, at: 2, in: apps.hidden)
+        #expect(switches.hidden == [timer, caffeine, untracked])
+        switches.dropInHidden(timer, at: 3, in: apps.hidden)
+        #expect(switches.hidden == [caffeine, untracked, timer])
+        switches.dropInHidden(timer, at: 0, in: apps.hidden)
+        #expect(switches.hidden == [timer, caffeine, untracked])
+        #expect(store.writes == writes)
+        switches.move(caffeine, to: .alwaysHidden)
+        #expect(switches.hidden == [timer, untracked])
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.hidden == [timer, untracked, caffeine])
+    }
+
+    @Test(arguments: [0, 1])
+    func `dropping on either side of the same row leaves even missing apps in place`(offset: Int) async {
+        let (apps, switches) = await launch()
+        let order = [caffeine, "com.example.deleted", timer]
+        for id in order { switches.move(id, to: .hidden) }
+        switches.dropInHidden(caffeine, at: offset, in: apps.hidden)
+        #expect(switches.hidden == order)
     }
 
     @Test
@@ -259,8 +261,9 @@ final class MenuBarAppsTests {
         source.installed[untracked] = "/Applications/New.app"
         let (apps, switches) = await launch()
         try store.changeOutside(tracked([caffeine, timer, untracked]))
-        switches.move(untracked, to: .hidden)
+        switches.dropInHidden(untracked, at: 0, in: apps.hidden)
         #expect(!apps.hasNewApps)
+        #expect(switches.isAllowed[untracked] == false)
         try store.changeOutside(tracked([caffeine, timer, untracked]))
         #expect(switches.group(of: untracked) == .visible)
         #expect(!apps.hasNewApps)

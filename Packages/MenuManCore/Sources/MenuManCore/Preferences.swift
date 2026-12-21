@@ -42,7 +42,12 @@ public final class Preferences {
         didSet { defaults.set(showEverythingShortcut?.dictionary, forKey: Keys.showEverythingShortcut) }
     }
 
+    public var barClosing: HiddenBarClosing {
+        didSet { defaults.set(barClosing.dictionary, forKey: Keys.barClosing) }
+    }
+
     private enum Keys {
+        static let barClosing = "hiddenBarClosing"
         static let icon = "iconStyle"
         static let barStyle = "hiddenBarStyle"
         static let barSpacing = "hiddenBarSpacing"
@@ -57,6 +62,7 @@ public final class Preferences {
         icon = defaults.string(forKey: Keys.icon).flatMap(MenuBarIcon.init) ?? .chevron
         barStyle = defaults.string(forKey: Keys.barStyle).flatMap(HiddenBarStyle.init) ?? .vertical
         barSpacing = defaults.string(forKey: Keys.barSpacing).flatMap(HiddenBarSpacing.init) ?? .medium
+        barClosing = HiddenBarClosing(dictionary: defaults.dictionary(forKey: Keys.barClosing))
         // An optional starts as nil, so the plain name would count as a change here, and save what it just read.
         _hiddenBarShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.hiddenBarShortcut))
         _showEverythingShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.showEverythingShortcut))
