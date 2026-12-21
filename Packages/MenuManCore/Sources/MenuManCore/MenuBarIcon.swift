@@ -6,7 +6,7 @@ public enum MenuBarIcon: String, CaseIterable, Sendable {
 
     /// Drawn on the icon's top right corner.
     public enum Mark: CaseIterable, Sendable {
-        case newApps, missingPermission
+        case newApps, warning
     }
 
     public var name: String { rawValue.capitalized }
@@ -26,7 +26,7 @@ public enum MenuBarIcon: String, CaseIterable, Sendable {
         let badge = mark.map {
             switch $0 {
             case .newApps: Self.symbol("circle.fill", size: 5)
-            case .missingPermission: Self.symbol("exclamationmark.triangle.fill", size: 8)
+            case .warning: Self.symbol("exclamationmark.triangle.fill", size: 8)
             }
         }
         let image = NSImage(size: NSSize(width: 27, height: 22), flipped: false) { canvas in

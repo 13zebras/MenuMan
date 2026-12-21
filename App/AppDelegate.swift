@@ -80,13 +80,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menuBarItem = item
         Task {
-            // Without a permission, MenuMan doesn't work, so its mark goes before that of the new apps.
-            for await (icon, mark, showingEverything) in Observations({ [preferences, permissions, apps, switches] in
-                let mark: MenuBarIcon.Mark? = !permissions.missing.isEmpty ? .missingPermission
-                    : apps.hasNewApps ? .newApps : nil
-                return (preferences.icon, mark, switches.isShowingEverything)
-            }) {
-                item.show(icon, mark: mark, showingEverything: showingEverything)
+            let states = Observations { [preferences, permissions, apps, switches] in
+                let warning = switches.problem?.localizedDescription
+                    ?? (permissions.missing.isEmpty ? nil : "A permission is missing")
+                return (preferences.icon, apps.hasNewApps, warning, switches.isShowingEverything)
+            }
+            for await (icon, newApps, warning, showingEverything) in states {
+                item.show(icon, newApps: newApps, warning: warning, showingEverything: showingEverything)
             }
         }
     }
@@ -119,10 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        let restored = switches.restore()
         apps.cancelPick()
         // A second signal would open a second alert.
         terminationSignal?.cancel()
-        if !switches.restore() {
+        if !restored {
             let alert = NSAlert()
             alert.messageText = "\(MenuManApp.name) couldn’t restore all menu bar switches"
             alert.informativeText = """

@@ -19,15 +19,12 @@ final class MenuBarItem: NSObject {
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
-    func show(_ icon: MenuBarIcon, mark: MenuBarIcon.Mark?, showingEverything: Bool) {
+    func show(_ icon: MenuBarIcon, newApps: Bool, warning: String?, showingEverything: Bool) {
+        let mark: MenuBarIcon.Mark? = warning != nil ? .warning : newApps ? .newApps : nil
         item.button?.image = icon.image(mark: mark, showingEverything: showingEverything)
         let label = showingEverything ? "\(MenuManApp.name), Show Everything on" : MenuManApp.name
         item.button?.setAccessibilityLabel(label)
-        let meaning: String? = switch mark {
-        case .newApps: "New apps to sort"
-        case .missingPermission: "A permission is missing"
-        case nil: nil
-        }
+        let meaning = warning ?? (newApps ? "New apps to sort" : nil)
         item.button?.toolTip = showingEverything ? [label, meaning].compactMap(\.self).joined(separator: "\n") : meaning
         item.button?.setAccessibilityValue(meaning)
     }

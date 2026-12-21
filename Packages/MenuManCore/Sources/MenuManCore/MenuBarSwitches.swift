@@ -133,9 +133,12 @@ public final class MenuBarSwitches {
 
     public func setShowingEverything(_ show: Bool) {
         guard show != isShowingEverything else { return }
-        switchesChanged()
+        // Catch a pending switch-on before revealing apps, but never undo a pending switch-off on the way out.
+        if show { switchesChanged() }
         isShowingEverything = show
-        applyLists()
+        if !show { switchesChanged() }
+        applyWithRetry()
+        if problem == .writeFailed { isShowingEverything = !show }
     }
 
     /// The lists stay intact. On relaunch there's no active pick, so the lists hide the icon again.
@@ -156,8 +159,12 @@ public final class MenuBarSwitches {
         guard picked != nil else { return }
         switchesChanged()
         picked = nil
+        applyWithRetry()
+    }
+
+    private func applyWithRetry() {
         applyLists()
-        // A single failed write mustn't leave the icon on until the next launch.
+        // Another writer can overwrite a whole batch of switches.
         if problem == .writeFailed { applyLists() }
     }
 
@@ -180,14 +187,16 @@ public final class MenuBarSwitches {
     /// Undoes MenuMan's switch changes, and keeps the lists for the next launch. For quitting.
     /// - Returns: False if that failed. `problem` says why.
     public func restore() -> Bool {
-        endPick()
+        // No need to hide a picked app first. Its original switch is already recorded.
         isShowingEverything = false
+        picked = nil
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
+        toTurnOff = toTurnOff.filter { group(of: $0) != .visible }
         guard !toTurnOn.isEmpty || !toTurnOff.isEmpty else { return true }
         update { apps in
             turnOn(toTurnOn, in: &apps)
-            for id in toTurnOff where group(of: id) != .visible {
+            for id in toTurnOff {
                 apps.setAllowed(false, for: id)
             }
         }
