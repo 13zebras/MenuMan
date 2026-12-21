@@ -249,16 +249,21 @@ public final class MenuBarApps {
         pickMessage = nil
     }
 
+    /// The name that Finder shows for an app. Finder can be set to show the extension.
+    public static func displayName(of url: URL) -> String {
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
     private func apps(in bundleIDs: some Sequence<String>, runningURLs: [String: URL]) -> [MenuBarApp] {
         bundleIDs.compactMap { bundleID in
             let url = url(of: bundleID, runningURLs), group = switches.group(of: bundleID)
             // Only a list keeps an app that isn't installed. The switch alone is what macOS keeps of a deleted app.
             guard bundleID != ownBundleID, url != nil || group != .visible else { return nil }
-            let name = url.map { FileManager.default.displayName(atPath: $0.path) }
             return MenuBarApp(
                 id: bundleID,
-                // Finder can be set to show the extension. A bundle ID keeps its ending, which can tell two apart.
-                name: name.map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 } ?? bundleID,
+                // A bundle ID keeps its ending, which can tell two apart.
+                name: url.map(Self.displayName) ?? bundleID,
                 url: url,
                 group: group,
                 isRunning: runningURLs[bundleID] != nil,

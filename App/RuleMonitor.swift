@@ -116,7 +116,7 @@ final class RuleMonitor {
 
     private func watchMenus(in app: RunningApp) async {
         // A newly launched app may refuse Accessibility notifications until it finishes starting up.
-        for delay in [0, 250, 750, 1500] {
+        for delay in [0, 250, 750, 1500, 3000] {
             guard await (try? Task.sleep(for: .milliseconds(delay))) != nil, !Task.isCancelled else { return }
             for await event in WorkspaceApps.menuEvents(in: app.processID) {
                 guard !Task.isCancelled else { return }
@@ -127,6 +127,9 @@ final class RuleMonitor {
                 }
                 evaluate()
             }
+            // No `closed` can follow once the events end, and the icon would stay.
+            guard !Task.isCancelled else { return }
+            if open.removeValue(forKey: app.processID) != nil { evaluate() }
         }
     }
 

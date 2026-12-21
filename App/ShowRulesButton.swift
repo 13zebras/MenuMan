@@ -98,7 +98,7 @@ struct ShowRulesButton: View {
         let running = apps.running.first { $0.bundleID == id }
         guard let url = running?.url ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
         else { return "\(id) (not installed)" }
-        return url.deletingPathExtension().lastPathComponent
+        return MenuBarApps.displayName(of: url)
     }
 
     private func choose() {
