@@ -5,6 +5,8 @@ struct HiddenBarView: View, Equatable {
     let entries: [MenuBarApp]
     let style: HiddenBarStyle
     let spacing: HiddenBarSpacing
+    /// The entry that the keyboard has chosen.
+    var selection: Int?
 
     var body: some View {
         Group {
@@ -31,16 +33,30 @@ struct HiddenBarView: View, Equatable {
                         Text(app.name).lineLimit(1)
                     }
                     .padding(.horizontal, 4)
+                    .background(highlight(app), in: RoundedRectangle(cornerRadius: 6))
                     .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isChosen(app) ? .isSelected : [])
                 }
             }
         case .horizontal:
             HStack(spacing: spacing.points) {
                 ForEach(entries) { app in
                     icon(app).accessibilityLabel(app.name).help(app.name)
+                        .background(highlight(app), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
+                        .accessibilityAddTraits(isChosen(app) ? .isSelected : [])
                 }
             }
         }
+    }
+
+    // shortcut: a chosen entry outside the visible part of a long bar isn't scrolled into view. Add a
+    // `ScrollViewReader` when a user hides more apps than fit on the screen.
+    private func isChosen(_ app: MenuBarApp) -> Bool {
+        selection.map { entries.indices.contains($0) && entries[$0].id == app.id } ?? false
+    }
+
+    private func highlight(_ app: MenuBarApp) -> AnyShapeStyle {
+        isChosen(app) ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)
     }
 
     private func icon(_ app: MenuBarApp) -> some View {

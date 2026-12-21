@@ -47,7 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
         )
         showMenuBarItem()
-        emptyMenuBarClicks = EmptyMenuBarClicks { [weak self] _, _ in self?.openHiddenBar() }
+        emptyMenuBarClicks = EmptyMenuBarClicks { [weak self] screen, place, click in
+            self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
+        }
         Task {
             for await shortcut in Observations({ [preferences] in preferences.hiddenBarShortcut }) {
                 hiddenBarShortcut.set(shortcut)
@@ -90,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleHiddenBar(on: screen, centeredAt: anchor, click: event)
     }
 
+    /// - Parameter click: The click that asks for the bar. Without one, it was the shortcut, and the bar gets the
+    ///   keyboard.
     func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat, click: NSEvent? = nil) {
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
@@ -97,7 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hiddenBar.isVisible {
             hiddenBar.close()
         } else {
-            hiddenBar.show(on: screen, centeredAt: anchorX, apps: apps, preferences: preferences)
+            hiddenBar.show(
+                on: screen, centeredAt: anchorX, apps: apps, preferences: preferences, keyboard: click == nil,
+            )
         }
     }
 

@@ -8,15 +8,15 @@ import MenuManCore
 final class EmptyMenuBarClicks {
     private var monitor: Any?
 
-    /// - Parameter onClick: Gets the screen that was clicked, and the global horizontal place of the click.
-    init(onClick: @escaping (NSScreen, CGFloat) -> Void) {
+    /// - Parameter onClick: Gets the screen that was clicked, the global horizontal place of the click, and the click.
+    init(onClick: @escaping (NSScreen, CGFloat, NSEvent) -> Void) {
         // A click in the menu bar goes to macOS, not to MenuMan, also while MenuMan is in front.
         monitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             // A double click would open and close the bar. A click with a modifier means something else.
             guard event.clickCount == 1,
                   event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
                   let point = event.cgEvent?.location, let screen = self?.screenWithEmptyBar(at: point) else { return }
-            onClick(screen, point.x)
+            onClick(screen, point.x, event)
         }
     }
 
