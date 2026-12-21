@@ -21,7 +21,6 @@ struct MenuContent: View {
         }
         Button("Settings…") {
             NSApplication.shared.activate()
-            delegate.apps.refresh()
             openSettings()
         }
         Divider()
