@@ -186,6 +186,28 @@ extension SettingsFileTests {
     }
 
     @Test
+    func `a rule for another app leaves a pending move to Visible alone`() throws {
+        let install = try install(), switches = install.switches
+        install.store.data = fixture(timer: false)
+        hideWithFrontRule(switches)
+        install.store.problem = .noAccess
+        switches.move(timer, to: .visible)
+        switches.updateRules(front)
+        #expect(install.defaults.stringArray(forKey: "appsWaitingToShow") == [timer])
+
+        install.store.problem = nil
+        install.store.afterWrite = { [store = install.store] in store.data = fixture(timer: false) }
+        switches.retry()
+        #expect(switches.showReason(for: caffeine) == .frontmost)
+        #expect(install.defaults.stringArray(forKey: "appsWaitingToShow") == [timer])
+        try install.expectStored(caffeine: true, timer: false)
+
+        switches.updateRules(running)
+        try install.expectStored(caffeine: false, timer: true)
+        #expect(install.defaults.stringArray(forKey: "appsWaitingToShow") == [])
+    }
+
+    @Test
     func `leaving Hidden discards rules and a lost write is retried`() throws {
         let install = try install(), switches = install.switches
         hideWithFrontRule(switches)
