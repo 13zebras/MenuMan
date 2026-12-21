@@ -125,6 +125,8 @@ public final class MenuBarApps {
             // The press waits for this answer, and its menu can be open before MenuMan hears of it. So the pick is
             // kept from here, and the bar lets go of the keyboard, in one step before the press.
             owner = pid
+            // `watchPick` hears only later of a pick that has ended. Without an answer, the press isn't sent.
+            guard isActive(app) else { return endLostPick(app) }
             beforeOpen()
             allow()
         case .accepted:
@@ -175,27 +177,38 @@ public final class MenuBarApps {
     }
 
     private func watchPick(_ app: MenuBarApp) async {
-        let activePick = Observations { [self] in
-            switches.picked == app.id && hasAccessibility && running.contains {
-                $0.bundleID == app.id && (owner == nil || owner == $0.processID)
-            }
-        }
-        for await active in activePick {
+        for await active in Observations({ [self] in isActive(app) }) {
             guard !Task.isCancelled else { return }
-            if !active {
-                let pending = phase == .waiting && !barDismissed
-                cancelPick()
-                if pending { pickMessage = "Couldn’t open \(app.name)." }
-                return
-            }
+            if !active { return endLostPick(app) }
         }
     }
 
-    /// From a pick until its menu has closed, or the pick has failed.
-    public var isPicking: Bool { switches.picked != nil }
+    /// True while the app is still picked, MenuMan may still press, and the process with the icon still runs.
+    private func isActive(_ app: MenuBarApp) -> Bool {
+        switches.picked == app.id && hasAccessibility && running.contains {
+            $0.bundleID == app.id && (owner == nil || owner == $0.processID)
+        }
+    }
+
+    private func endLostPick(_ app: MenuBarApp) {
+        let pending = phase == .waiting && !barDismissed
+        cancelPick()
+        if pending { pickMessage = "Couldn’t open \(app.name)." }
+    }
+
+    /// From a pick until its menu has closed, the pick has failed, or the bar that started it has closed. A bar
+    /// that opens later has its own time, also when the closing of that menu was never reported.
+    public var isPicking: Bool { switches.picked != nil && !barDismissed }
 
     /// From just before the press on the picked app's icon until its menu has closed, or the press has failed.
     public var pickedMenuMayBeOpen: Bool { phase == .manual ? manualItemOpen : owner != nil }
+
+    /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
+    /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
+    /// the bar then has the keyboard.
+    public func menuTakesEscape(barHasKeyboard: Bool) -> Bool {
+        pickedMenuMayBeOpen && (!barDismissed || barHasKeyboard)
+    }
 
     public func barClosed() {
         barDismissed = true

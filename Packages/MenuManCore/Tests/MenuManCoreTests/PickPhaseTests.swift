@@ -34,6 +34,29 @@ extension MenuBarAppsTests {
         #expect(switches.isAllowed[caffeine] == false)
     }
 
+    /// The watcher of the pick hears only later that the pick is no longer kept.
+    @Test(.timeLimit(.minutes(1)))
+    func `an icon found for a pick that is no longer kept gets no press`() async {
+        let (apps, switches) = await hideCaffeine()
+        let events = source.events.continuation
+        apps.sleepForPick = { delay in
+            guard delay == .seconds(4) else { return }
+            // The icon is found, and before MenuMan answers, the user moves the app in Settings.
+            events.yield(.pressing(1) { Issue.record("Pressed the icon of a pick that had ended") })
+            switches.move(caffeine, to: .visible)
+            try await Task.sleep(for: delay)
+        }
+        apps.pick(apps.hidden[0]) {
+            Issue.record("Took the keyboard from the bar")
+        } onOpen: {
+            Issue.record("Closed the bar")
+        }
+        await apps.picking?.value
+        #expect(apps.pickMessage == "Couldn’t open Caffeine.")
+        #expect(!apps.isPicking)
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
     /// The press comes from another thread, so its menu can be open before any later event of the pick arrives.
     @Test(.timeLimit(.minutes(1)))
     func `the press waits until the pick is kept: then Escape is the menu's, and the icon stays`() async {
@@ -46,7 +69,7 @@ extension MenuBarAppsTests {
             order.append("kept")
             #expect(apps.pickedMenuMayBeOpen)
             apps.barClosed()
-            #expect(apps.isPicking)
+            #expect(switches.picked == caffeine)
             #expect(switches.isAllowed[caffeine] == true)
             events.yield(.opened)
             events.yield(.closed)
@@ -60,9 +83,9 @@ extension MenuBarAppsTests {
         #expect(switches.isAllowed[caffeine] == false)
     }
 
-    /// A bar that opens again must not hide an icon whose menu or window is still open.
+    /// A bar that opens again must not hide an icon whose menu or window is still open. But that pick isn't its own.
     @Test(.timeLimit(.minutes(1)))
-    func `a pick whose menu doesn't report its closing lasts until the next pick`() async {
+    func `a pick without a reported closing lasts until the next pick, and a later bar has time and Escape`() async {
         let (apps, switches) = await hideCaffeine()
         switches.move(timer, to: .hidden)
         let events = source.events.continuation
@@ -74,9 +97,15 @@ extension MenuBarAppsTests {
         while !opened {
             await Task.yield()
         }
-        apps.barClosed()
-        #expect(apps.isPicking && apps.pickedMenuMayBeOpen)
-        #expect(switches.isAllowed[caffeine] == true)
+        #expect(apps.isPicking && apps.menuTakesEscape(barHasKeyboard: false), "The bar of the pick waits for it")
+        // No closing is reported. The bar closes, opens again, and closes again.
+        for _ in 1 ... 2 {
+            apps.barClosed()
+            #expect(!apps.isPicking, "The time of a later bar runs")
+            #expect(!apps.menuTakesEscape(barHasKeyboard: false), "Escape closes a bar that a click opened")
+            #expect(apps.menuTakesEscape(barHasKeyboard: true), "The shortcut can open the bar beside the menu")
+            #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
+        }
 
         apps.pick(apps.hidden[1]) { Issue.record("Opened a stopped app") }
         #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
