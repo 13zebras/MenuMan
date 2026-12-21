@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 /// Only a real menu bar shows which clicks and keys reach the bar, and where the pointer is.
@@ -73,8 +74,12 @@ final class HiddenBarClosingTests: XCTestCase {
     @MainActor
     func testTheBarStaysOpenAfterAPickAndItsTimeWaits() throws {
         let pickMenu = "com.13zebras.test.PickMenu"
+        // XCUIApplication raises an exception if the helper isn't installed on this Mac.
+        try XCTSkipUnless(
+            NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == pickMenu },
+            "PickMenu isn't running",
+        )
         let picked = XCUIApplication(bundleIdentifier: pickMenu)
-        try XCTSkipUnless(picked.state != .notRunning, "PickMenu isn't running")
         try XCTSkipUnless(XCUIApplication(bundleIdentifier: "com.apple.TextEdit").state == .notRunning)
         let app = launch(
             closing: "<key>pick</key><false/><key>clickElsewhere</key><false/><key>timer</key><true/>"
