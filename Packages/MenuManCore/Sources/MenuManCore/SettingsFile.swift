@@ -40,6 +40,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     var hiddenBarSpacing = HiddenBarSpacing.medium
     var hiddenBarShortcut: Shortcut?
     var hiddenBarClosing = HiddenBarClosing()
+    var showEverythingShortcut: Shortcut?
     /// Nil leaves it as it is, since macOS keeps this setting.
     var startAtLogin: Bool?
 
@@ -61,6 +62,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         hiddenBarShortcut = try file.decodeIfPresent(Shortcut.self, forKey: .hiddenBarShortcut)
         hiddenBarClosing = try file.decodeIfPresent(HiddenBarClosing.self, forKey: .hiddenBarClosing)
             ?? hiddenBarClosing
+        showEverythingShortcut = try file.decodeIfPresent(Shortcut.self, forKey: .showEverythingShortcut)
         startAtLogin = try file.decodeIfPresent(Bool.self, forKey: .startAtLogin)
     }
 
@@ -87,6 +89,9 @@ public struct SettingsFile: Codable, Equatable, Sendable {
                 throw SettingsFileError("“\(app)” is in the lists more than once.")
             }
         }
+        if let hiddenBarShortcut, hiddenBarShortcut.isSameKeyPress(as: showEverythingShortcut) {
+            throw SettingsFileError("“hiddenBarShortcut” and “showEverythingShortcut” are the same shortcut.")
+        }
     }
 
     /// MenuMan as it is now.
@@ -99,6 +104,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         hiddenBarSpacing = preferences.barSpacing
         hiddenBarShortcut = preferences.hiddenBarShortcut
         hiddenBarClosing = preferences.barClosing
+        showEverythingShortcut = preferences.showEverythingShortcut
         startAtLogin = Self.startsAtLogin(loginItem)
     }
 
@@ -109,18 +115,36 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     }
 
     /// Makes MenuMan as the file says. The lists go through `switches`, so the menu bar follows at once.
-    /// - Parameter setHiddenBarShortcut: Returns false for a shortcut that can't be used. The old one then stays.
+    /// - Parameters:
+    ///   - setHiddenBarShortcut: Returns false for a shortcut that can't be used: another app has it, or the other
+    ///     shortcut still does. The old one then stays.
+    ///   - setShowEverythingShortcut: The same, for the other shortcut.
     @MainActor
     public func apply(
         to switches: MenuBarSwitches, preferences: Preferences, loginItem: LoginItem,
-        setHiddenBarShortcut: (Shortcut?) -> Bool,
+        setHiddenBarShortcut: (Shortcut?) -> Bool, setShowEverythingShortcut: (Shortcut?) -> Bool,
     ) {
         switches.setLists(hidden: hiddenApps, alwaysHidden: alwaysHiddenApps)
         preferences.icon = iconStyle
         preferences.barStyle = hiddenBarStyle
         preferences.barSpacing = hiddenBarSpacing
         preferences.barClosing = hiddenBarClosing
+        // The hidden bar can only get the shortcut of Show Everything once that gives it up, as in a file that swaps
+        // the two.
+        let old = preferences.showEverythingShortcut
+        let takesOver = hiddenBarShortcut?.isSameKeyPress(as: old) == true
+        if takesOver { _ = setShowEverythingShortcut(nil) }
         if setHiddenBarShortcut(hiddenBarShortcut) { preferences.hiddenBarShortcut = hiddenBarShortcut }
+        if setShowEverythingShortcut(showEverythingShortcut) {
+            preferences.showEverythingShortcut = showEverythingShortcut
+        } else if takesOver {
+            // Show Everything loses its old one only if the hidden bar got it.
+            if preferences.hiddenBarShortcut?.isSameKeyPress(as: old) == true {
+                preferences.showEverythingShortcut = nil
+            } else {
+                _ = setShowEverythingShortcut(old)
+            }
+        }
         if let startAtLogin, startAtLogin != Self.startsAtLogin(loginItem) { loginItem.setOn(startAtLogin) }
     }
 

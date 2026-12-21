@@ -52,6 +52,11 @@ public struct Shortcut: Equatable, Sendable {
         return symbols.filter { modifiers.contains($0.0) }.map(\.1).joined() + key
     }
 
+    /// Whether both are the same key press. The label of the key can differ between two keyboard layouts.
+    func isSameKeyPress(as other: Shortcut?) -> Bool {
+        keyCode == other?.keyCode && modifiers == other?.modifiers
+    }
+
     /// For `UserDefaults`.
     var dictionary: [String: Any] {
         ["keyCode": Int(keyCode), "modifiers": Int(modifiers.rawValue), "key": key]

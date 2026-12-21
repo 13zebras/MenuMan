@@ -26,7 +26,11 @@ extension AppDelegate {
             // An open bar and a pick are of the lists that the file replaces.
             hiddenBar.close()
             apps.cancelPick()
-            file.apply(to: switches, preferences: preferences, loginItem: loginItem) { hiddenBarShortcut.set($0) }
+            file.apply(
+                to: switches, preferences: preferences, loginItem: loginItem,
+                setHiddenBarShortcut: { hiddenBarShortcut.set($0) },
+                setShowEverythingShortcut: { showEverythingShortcut.set($0) },
+            )
         } catch {
             show(error, title: "The settings weren’t imported, and nothing has changed")
         }

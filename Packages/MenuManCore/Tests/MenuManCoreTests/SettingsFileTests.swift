@@ -3,32 +3,23 @@ import AppKit
 import ServiceManagement
 import Testing
 
-private let own = "com.13zebras.MenuMan.dev"
-private let missing = "com.example.missing"
-
-/// A file of version 1, as MenuMan writes it. A change that this no longer reads breaks the files that users have.
-private let valid = """
-{
-  "version": 1,
-  "hiddenApps": ["\(missing)", "\(caffeine)"],
-  "alwaysHiddenApps": ["\(timer)"],
-  "iconStyle": "dot",
-  "hiddenBarStyle": "horizontal",
-  "hiddenBarSpacing": "large",
-  "hiddenBarShortcut": {"keyCode": 11, "modifiers": ["control", "option"], "key": "B"},
-  "hiddenBarClosing": {
-    "onPick": false, "onClickElsewhere": true, "afterSeconds": true, "onlyByUser": false, "seconds": 25
-  },
-  "startAtLogin": false
-}
-"""
+private let own = settingsFileOwnID
+private let missing = settingsFileMissingApp
+private let valid = validSettingsFile
 
 private func changed(_ old: String, to new: String) -> String {
     precondition(valid.contains(old))
     return valid.replacingOccurrences(of: old, with: new)
 }
 
+/// The label and the order of the modifiers don't make another shortcut.
+private let sameShortcutTwice = changed(
+    "{\"keyCode\": 96, \"modifiers\": [\"shift\"], \"key\": \"F5\"}",
+    to: "{\"keyCode\": 11, \"modifiers\": [\"option\", \"control\"], \"key\": \"X\"}",
+)
+
 private let damaged = [
+    sameShortcutTwice,
     "", "not a settings file", "[]", "{}", String(valid.dropLast(60)),
     changed("\"version\": 1", to: "\"version\": 2"),
     changed("\"version\": 1", to: "\"version\": 0"),
@@ -60,57 +51,6 @@ private let damaged = [
     changed("\"startAtLogin\": false", to: "\"startAtLogin\": \"no\""),
 ]
 
-/// MenuMan on one Mac: what macOS keeps, and what a launch makes of it.
-@MainActor
-private final class Install {
-    let store = FakeStore(fixture())
-    let service = FakeLoginItemService()
-    let source = FakeSource()
-    private let defaults: UserDefaults
-    private(set) var switches: MenuBarSwitches
-    private(set) var apps: MenuBarApps
-    private(set) var preferences: Preferences
-    private(set) var loginItem: LoginItem
-    var refusesShortcut = false
-
-    init(defaults: UserDefaults) {
-        self.defaults = defaults
-        switches = MenuBarSwitches(store: store, defaults: defaults)
-        apps = MenuBarApps(switches: switches, source: source, ownBundleID: own)
-        preferences = Preferences(defaults: defaults)
-        loginItem = LoginItem(service: service, defaults: defaults)
-        switches.applyLists()
-        loginItem.setUp()
-    }
-
-    func relaunch() {
-        switches = MenuBarSwitches(store: store, defaults: defaults)
-        apps = MenuBarApps(switches: switches, source: source, ownBundleID: own)
-        preferences = Preferences(defaults: defaults)
-        loginItem = LoginItem(service: service, defaults: defaults)
-        switches.applyLists()
-        loginItem.setUp()
-    }
-
-    var file: SettingsFile {
-        SettingsFile(switches: switches, preferences: preferences, loginItem: loginItem)
-    }
-
-    /// As the Import command does.
-    func importFile(_ data: Data) throws {
-        try SettingsFile(data: data, ownBundleID: own)
-            .apply(to: switches, preferences: preferences, loginItem: loginItem) { _ in !self.refusesShortcut }
-    }
-
-    func importFile(_ text: String) throws {
-        try importFile(Data(text.utf8))
-    }
-
-    func expectStored(caffeine caffeineOn: Bool, timer timerOn: Bool, _ comment: Comment? = nil) throws {
-        #expect(try text(store.data) == text(fixture(caffeine: caffeineOn, timer: timerOn)), comment)
-    }
-}
-
 @MainActor
 final class SettingsFileTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
@@ -124,9 +64,9 @@ final class SettingsFileTests {
     }
 
     /// MenuMan after its first launch, with a name for each Mac.
-    private func install(_ name: String = "first") throws -> Install {
+    func install(_ name: String = "first") throws -> SettingsInstall {
         // A name alone would leave a file in ~/Library/Preferences, even after its removal.
-        try Install(defaults: #require(UserDefaults(suiteName: folder.appending(path: name).path)))
+        try SettingsInstall(defaults: #require(UserDefaults(suiteName: folder.appending(path: name).path)))
     }
 
     @Test
@@ -138,7 +78,10 @@ final class SettingsFileTests {
         first.preferences.icon = .ellipsis
         first.preferences.barStyle = .horizontal
         first.preferences.barSpacing = .small
-        first.preferences.hiddenBarShortcut = Shortcut(keyCode: 96, modifiers: [.shift, .command], characters: nil)
+        first.record(
+            hiddenBar: Shortcut(keyCode: 96, modifiers: [.shift, .command], characters: nil),
+            showEverything: Shortcut(keyCode: 97, modifiers: [], characters: nil),
+        )
         first.preferences.barClosing.onPick = false
         first.preferences.barClosing.afterSeconds = true
         first.preferences.barClosing.seconds = 25
@@ -149,7 +92,7 @@ final class SettingsFileTests {
 
         try first.importFile(fresh)
         #expect(first.switches.hidden.isEmpty && first.switches.alwaysHidden.isEmpty)
-        #expect(first.preferences.hiddenBarShortcut == nil)
+        #expect(first.preferences.hiddenBarShortcut == nil && first.preferences.showEverythingShortcut == nil)
         #expect(first.loginItem.isOn)
         try first.expectStored(caffeine: true, timer: true, "The reset shows every app again")
         try first.importFile(exported)
@@ -182,6 +125,7 @@ final class SettingsFileTests {
         #expect(file.hiddenBarShortcut?.description == "⌃⌥B")
         #expect(file.hiddenBarClosing.delay == .seconds(25))
         #expect(!file.hiddenBarClosing.onPick && file.hiddenBarClosing.onClickElsewhere)
+        #expect(file.showEverythingShortcut?.description == "⇧F5")
         #expect(file.startAtLogin == false)
         let written = try JSONSerialization.jsonObject(with: file.data()) as? NSDictionary
         #expect(try written == JSONSerialization.jsonObject(with: Data(valid.utf8)) as? NSDictionary)
@@ -220,6 +164,9 @@ final class SettingsFileTests {
                 == "“\(caffeine)” is in the lists more than once.",
         )
         #expect(message(changed("[\"\(timer)\"]", to: "[\"\(own)\"]")) == "“\(own)” can’t be hidden.")
+        #expect(
+            message(sameShortcutTwice) == "“hiddenBarShortcut” and “showEverythingShortcut” are the same shortcut.",
+        )
     }
 
     @Test
@@ -253,7 +200,10 @@ final class SettingsFileTests {
         install.preferences.barStyle = .horizontal
         install.preferences.barSpacing = .large
         install.preferences.barClosing.onlyByUser = true
-        install.preferences.hiddenBarShortcut = Shortcut(keyCode: 96, modifiers: [], characters: nil)
+        install.record(
+            hiddenBar: Shortcut(keyCode: 96, modifiers: [], characters: nil),
+            showEverything: Shortcut(keyCode: 97, modifiers: [], characters: nil),
+        )
         install.switches.move(caffeine, to: .hidden)
         try install.importFile(#"{"version": 1, "hiddenApps": [], "alwaysHiddenApps": [], "later": true}"#)
         #expect(install.file == fresh)
@@ -312,18 +262,6 @@ final class SettingsFileTests {
         try install.expectStored(caffeine: true, timer: false)
         #expect(install.switches.restore())
         try install.expectStored(caffeine: true, timer: true)
-    }
-
-    @Test
-    func `a shortcut that can't be used leaves the old one, and the rest is imported`() throws {
-        let install = try install()
-        let old = Shortcut(keyCode: 96, modifiers: [], characters: nil)
-        install.preferences.hiddenBarShortcut = old
-        install.refusesShortcut = true
-        try install.importFile(valid)
-        #expect(install.preferences.hiddenBarShortcut == old)
-        #expect(install.preferences.icon == .dot)
-        #expect(install.switches.hidden == [missing, caffeine])
     }
 
     @Test
