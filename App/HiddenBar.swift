@@ -23,12 +23,13 @@ final class HiddenBar: NSObject {
     /// When the press came that `dismissalClick` belongs to.
     private var dismissalTime: TimeInterval = 0
     private var closing = HiddenBarClosing()
-    private var timer: Task<Void, Never>?
+    private lazy var timer = HiddenBarTimer { [weak self] in self?.timerDelay } onEnd: { [weak self] in self?.close() }
     private var pointerIsInside = false
     /// Only while it is open.
     private var textInputMenu: NSMenu?
     /// The bar takes the keyboard only after the shortcut, and gives it up at a pick, so Escape reaches it this way.
     private lazy var escape = GlobalShortcut { [weak self] in self?.close() }
+    private var ownMenuIsOpen = false
 
     var isVisible: Bool { updates != nil }
 
@@ -80,17 +81,15 @@ final class HiddenBar: NSObject {
                     preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
                 )
             }
-            // `isPicking` is read only so that the time starts again when a pick is over.
-            for await (var view, closing, _, menuIsOpen) in states {
+            // The state of the pick is read only so that Escape and the time follow it.
+            for await (var view, closing, _, _) in states {
                 guard !Task.isCancelled else { return }
                 // A change in Settings works at once, also for a bar that is open.
                 if closing != self.closing {
                     self.closing = closing
                     watchClicks(closing.onClickElsewhere)
                 }
-                // While the bar stays open after a pick, Escape belongs to the picked app's menu. That menu is open
-                // a quarter of a second before MenuMan hears of it, so the bar lets go of Escape at the press.
-                escape.set(menuIsOpen || textInputMenu != nil ? nil : .escape)
+                updateEscape()
                 // After the shortcut, the first entry is chosen, so that Return opens it at once.
                 view.selection = keys != nil ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
@@ -98,7 +97,7 @@ final class HiddenBar: NSObject {
                 if content?.rootView != view { display(view, placement: placement, centeredAt: anchorX) }
                 // The bar can open, grow, or come back in front under a pointer that doesn't move.
                 pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
-                restartTimer()
+                timer.update()
             }
         }
         watchClicks(closing.onClickElsewhere)
@@ -120,27 +119,39 @@ final class HiddenBar: NSObject {
         if keys != nil { panel.makeKey() }
     }
 
-    /// The whole time starts again after the pointer leaves the bar, after each key press in it, and after a pick.
-    private func restartTimer() {
-        timer?.cancel()
-        timer = nil
-        // The time must not end a pick before its menu opens, or take its message away.
-        guard isVisible, !pointerIsInside, textInputMenu == nil, let apps, !apps.isPicking,
-              apps.pickMessage == nil, let delay = closing.delay else { return }
-        timer = Task {
-            guard await (try? Task.sleep(for: delay)) != nil else { return }
-            close()
-        }
+    /// Nil while the time must not run. It must not end a pick before its menu opens, or while it asks for a click.
+    /// A message that ends a pick starts the time in full.
+    private var timerDelay: Duration? {
+        guard isVisible, !pointerIsInside, textInputMenu == nil, let apps, !apps.isPicking else { return nil }
+        return closing.delay
+    }
+
+    /// Escape closes the bar, except while a menu is open that gets Escape first: MenuMan's own, or the picked app's.
+    private func updateEscape() {
+        let menuTakesEscape = ownMenuIsOpen || textInputMenu != nil
+            || apps?.menuTakesEscape(barHasKeyboard: keys != nil) != false
+        escape.set(isVisible && !menuTakesEscape ? .escape : nil)
     }
 
     @objc(mouseEntered:) private func mouseEntered(_: NSEvent) {
         pointerIsInside = true
-        restartTimer()
+        timer.restart()
     }
 
     @objc(mouseExited:) private func mouseExited(_: NSEvent) {
         pointerIsInside = false
-        restartTimer()
+        timer.restart()
+    }
+
+    /// The keyboard and VoiceOver open MenuMan's menu without a click, so this follows "click elsewhere" for them.
+    @objc func ownMenuOpened() {
+        ownMenuIsOpen = true
+        if isVisible, closing.onClickElsewhere { close() } else { updateEscape() }
+    }
+
+    @objc func ownMenuClosed() {
+        ownMenuIsOpen = false
+        updateEscape()
     }
 
     /// A Space or full-screen switch leaves the bar behind, where the user can't see or close it.
@@ -152,7 +163,10 @@ final class HiddenBar: NSObject {
         switch entry {
         case let .app(app):
             apps?.pick(app) { [weak self] in
-                self?.handOverKeyboard()
+                guard let self else { return }
+                // The picked app's menu can be open a quarter of a second before MenuMan hears of it.
+                updateEscape()
+                handOverKeyboard()
             } onOpen: { [weak self] in
                 guard let self, closing.onPick else { return }
                 close()
@@ -179,8 +193,8 @@ final class HiddenBar: NSObject {
         }
         textInputMenu = menu
         // Escape closes the menu first, and the time waits for it.
-        escape.set(nil)
-        restartTimer()
+        updateEscape()
+        timer.update()
         // The entry is the last one: the lowest of the list, and the rightmost of the row.
         let view = panel.contentView
         let isRow = content?.rootView.style == .horizontal
@@ -188,9 +202,8 @@ final class HiddenBar: NSObject {
         // Without a view, Accessibility doesn't list the menu. This returns when the menu has closed.
         menu.popUp(positioning: nil, at: NSPoint(x: left, y: 0), in: view)
         textInputMenu = nil
-        guard isVisible else { return }
-        escape.set(apps?.pickedMenuMayBeOpen == true ? nil : .escape)
-        restartTimer()
+        updateEscape()
+        timer.restart()
     }
 
     @objc func close() {
@@ -199,8 +212,7 @@ final class HiddenBar: NSObject {
         apps = nil
         updates?.cancel()
         updates = nil
-        timer?.cancel()
-        timer = nil
+        timer.stop()
         watchClicks(false)
         escape.set(nil)
         stopWatchingKeys()
@@ -248,6 +260,8 @@ final class HiddenBar: NSObject {
 
     private func watchKeys() {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // The keys of MenuMan's own menu are the menu's.
+            if self?.ownMenuIsOpen == true { return event }
             self?.pressed(Int(event.keyCode))
             // While the bar has the keyboard, no key may reach MenuMan's own commands, such as Quit.
             return nil
@@ -263,7 +277,7 @@ final class HiddenBar: NSObject {
 
     private func pressed(_ key: Int) {
         guard let view = content?.rootView else { return }
-        restartTimer()
+        timer.restart()
         switch key {
         case kVK_UpArrow, kVK_LeftArrow, kVK_DownArrow, kVK_RightArrow:
             let step = key == kVK_UpArrow || key == kVK_LeftArrow ? -1 : 1

@@ -25,6 +25,33 @@ final class MenuBarTests: XCTestCase {
         XCTAssertTrue(app.windows["DEV MenuMan Settings"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    /// A List could accept the first drop and then swallow every subsequent drag.
+    @MainActor
+    func testRepeatedDragsBetweenSettingsLists() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-alwaysHiddenApps", "()"]
+        app.launch()
+        defer { app.terminate() }
+        let icon = app.statusItems["DEV MenuMan"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        icon.rightClick()
+        icon.menuItems["Settings…"].click()
+        let window = app.windows["DEV MenuMan Settings"]
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        let lists = window.scrollViews
+        let name = "Test Icon"
+        try XCTSkipUnless(lists["Visible"].staticTexts[name].isHittable, "Needs the visible test app on VM 1")
+        let status = lists["Visible"].menuButtons["Move Test Icon"].value as? String
+        try XCTSkipIf(status?.contains("Off in System Settings") == true, "Test Icon is off in System Settings")
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        for title in ["Hidden", "Always Hidden", "Visible"] {
+            let target = lists[title]
+            let row = window.staticTexts[name].coordinate(withNormalizedOffset: center)
+            row.click(forDuration: 0.4, thenDragTo: target.coordinate(withNormalizedOffset: center))
+            XCTAssertTrue(target.menuButtons["Move Test Icon"].waitForExistence(timeout: 3))
+        }
+    }
+
     /// MenuMan's icon has to be the first one on the left, where macOS puts a new one.
     @MainActor
     func testKeyboardPressOpensTheMenu() {

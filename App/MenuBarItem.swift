@@ -14,20 +14,18 @@ final class MenuBarItem: NSObject {
         self.menu = menu
         self.onLeftClick = onLeftClick
         super.init()
-        item.button?.setAccessibilityLabel(MenuManApp.name)
         item.button?.target = self
         item.button?.action = #selector(clicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
-    func show(_ icon: MenuBarIcon, mark: MenuBarIcon.Mark?) {
-        item.button?.image = icon.image(mark: mark)
-        let meaning: String? = switch mark {
-        case .newApps: "New apps to sort"
-        case .missingPermission: "A permission is missing"
-        case nil: nil
-        }
-        item.button?.toolTip = meaning
+    func show(_ icon: MenuBarIcon, newApps: Bool, warning: String?, showingEverything: Bool) {
+        let mark: MenuBarIcon.Mark? = warning != nil ? .warning : newApps ? .newApps : nil
+        item.button?.image = icon.image(mark: mark, showingEverything: showingEverything)
+        let label = showingEverything ? "\(MenuManApp.name), Show Everything on" : MenuManApp.name
+        item.button?.setAccessibilityLabel(label)
+        let meaning = warning ?? (newApps ? "New apps to sort" : nil)
+        item.button?.toolTip = showingEverything ? [label, meaning].compactMap(\.self).joined(separator: "\n") : meaning
         item.button?.setAccessibilityValue(meaning)
     }
 

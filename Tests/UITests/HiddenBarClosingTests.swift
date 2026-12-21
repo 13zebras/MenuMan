@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 /// Only a real menu bar shows which clicks and keys reach the bar, and where the pointer is.
@@ -69,12 +70,16 @@ final class HiddenBarClosingTests: XCTestCase {
         XCTAssertTrue(bar.waitForNonExistence(timeout: 12))
     }
 
-    /// Needs a running app whose menu bar icon opens a menu on a press. VM 2 has `build/test-apps/PickMenu.app`.
+    /// Needs a running app whose menu bar icon opens a menu on a press. The VMs have `build/test-apps/PickMenu.app`.
     @MainActor
     func testTheBarStaysOpenAfterAPickAndItsTimeWaits() throws {
         let pickMenu = "com.13zebras.test.PickMenu"
+        // XCUIApplication raises an exception if the helper isn't installed on this Mac.
+        try XCTSkipUnless(
+            NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == pickMenu },
+            "PickMenu isn't running",
+        )
         let picked = XCUIApplication(bundleIdentifier: pickMenu)
-        try XCTSkipUnless(picked.state != .notRunning, "PickMenu isn't running")
         try XCTSkipUnless(XCUIApplication(bundleIdentifier: "com.apple.TextEdit").state == .notRunning)
         let app = launch(
             closing: "<key>pick</key><false/><key>clickElsewhere</key><false/><key>timer</key><true/>"
@@ -96,9 +101,11 @@ final class HiddenBarClosingTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         let message = app.staticTexts["TextEdit isn’t running."].firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 3))
-        XCTAssertFalse(message.waitForNonExistence(timeout: 8), "The time doesn't close the bar under a message")
+        XCTAssertFalse(message.waitForNonExistence(timeout: 3), "The time starts in full at the message")
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "And closes the bar under a message that ends a pick")
 
-        app.typeKey(.upArrow, modifierFlags: [])
+        app.typeKey("b", modifierFlags: [.control, .option])
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
         app.typeKey(.return, modifierFlags: [])
         sleep(8)
         XCTAssertGreaterThan(menuEntry.frame.width, 0, "Return opens the menu, and the time doesn't close it")

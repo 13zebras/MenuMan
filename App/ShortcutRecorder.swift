@@ -4,16 +4,20 @@ import SwiftUI
 
 /// A button that takes the next key press as the shortcut.
 struct ShortcutRecorder: View {
+    let setting: String
     @Binding var shortcut: Shortcut?
     @State private var monitor: Any?
+    private static var stopRecording: (() -> Void)?
 
     var body: some View {
         HStack {
             Button(monitor != nil ? "Press the keys…" : shortcut?.description ?? "Record Shortcut") {
                 if monitor == nil { start() } else { stop() }
             }
+            .accessibilityLabel("Record \(setting)")
+            .accessibilityValue(monitor != nil ? "Press the keys…" : shortcut?.description ?? "Not set")
             if shortcut != nil, monitor == nil {
-                Button("Remove the shortcut", systemImage: "xmark.circle.fill") { shortcut = nil }
+                Button("Remove \(setting)", systemImage: "xmark.circle.fill") { shortcut = nil }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
             }
@@ -23,6 +27,9 @@ struct ShortcutRecorder: View {
     }
 
     private func start() {
+        // Only one recorder can receive the next key press.
+        Self.stopRecording?()
+        Self.stopRecording = stop
         // A registered shortcut never reaches this window, so the user couldn't choose the same one again.
         GlobalShortcut.isSuspended = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -44,6 +51,7 @@ struct ShortcutRecorder: View {
         guard let monitor else { return }
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
+        Self.stopRecording = nil
         GlobalShortcut.isSuspended = false
     }
 }

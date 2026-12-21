@@ -11,9 +11,10 @@ struct MenuBarIconTests {
 
     @Test
     func `each style looks different with each mark, at the same size`() throws {
+        let marks: [MenuBarIcon.Mark?] = [nil] + MenuBarIcon.Mark.allCases
         let images = MenuBarIcon.allCases.flatMap { icon in
-            [icon.image(mark: nil)] + MenuBarIcon.Mark.allCases.map(icon.image)
-        }
+            marks.map { icon.image(mark: $0) }
+        } + marks.map { MenuBarIcon.chevron.image(mark: $0, showingEverything: true) }
         let pictures = try images.map { try #require($0.tiffRepresentation) }
         #expect(Set(pictures).count == images.count)
         #expect(Set(images.map(\.size.width)).count == 1)

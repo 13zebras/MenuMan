@@ -38,6 +38,10 @@ public final class Preferences {
         didSet { defaults.set(hiddenBarShortcut?.dictionary, forKey: Keys.hiddenBarShortcut) }
     }
 
+    public var showEverythingShortcut: Shortcut? {
+        didSet { defaults.set(showEverythingShortcut?.dictionary, forKey: Keys.showEverythingShortcut) }
+    }
+
     public var barClosing: HiddenBarClosing {
         didSet { defaults.set(barClosing.dictionary, forKey: Keys.barClosing) }
     }
@@ -54,6 +58,7 @@ public final class Preferences {
         static let barStyle = "hiddenBarStyle"
         static let barSpacing = "hiddenBarSpacing"
         static let hiddenBarShortcut = "hiddenBarShortcut"
+        static let showEverythingShortcut = "showEverythingShortcut"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -67,5 +72,6 @@ public final class Preferences {
         showsTextInput = defaults.bool(forKey: Keys.showsTextInput)
         // An optional starts as nil, so the plain name would count as a change here, and save what it just read.
         _hiddenBarShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.hiddenBarShortcut))
+        _showEverythingShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.showEverythingShortcut))
     }
 }
