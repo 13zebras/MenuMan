@@ -40,7 +40,7 @@ enum TextInputMenu {
         menu.addItem(item("Show Emoji & Symbols") {
             onChoice()
             guard let emojiTarget else { return NSSound.beep() }
-            Task { await EmojiPicker.open(in: emojiTarget) }
+            Task { if await !EmojiPicker.open(in: emojiTarget) { NSSound.beep() } }
         })
         menu.addItem(item("Show Keyboard Viewer") {
             onChoice()

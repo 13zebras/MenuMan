@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import Carbon
 import os
 
 /// Emoji & Symbols, for the app that has the keyboard. Selecting its input source shows nothing on macOS 27.3.
@@ -15,21 +14,22 @@ public enum EmojiPicker {
     /// Call this after the bar has closed, so that the keyboard is back with `target`.
     ///
     /// Off the main thread, since an app that hangs holds up each Accessibility call until it times out.
+    /// - Returns: False for an app without the menu item. Globe-E is no way out: such an app gets it as a typed "e".
     @concurrent
-    public nonisolated static func open(in target: pid_t) async {
-        if let item = menuItem(in: target) {
-            // A press can time out and still work, so a failure here has no second attempt.
-            let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
-            log.notice("Emoji & Symbols: pressed the menu item of process \(target), result \(result.rawValue)")
-        } else {
-            log.notice("Emoji & Symbols: process \(target) has no menu item, so Globe-E is sent")
-            // Globe-E, for an app without the menu item. It closes a picker that is already open.
-            for keyDown in [true, false] {
-                let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_E), keyDown: keyDown)
-                event?.flags = .maskSecondaryFn
-                event?.post(tap: .cghidEventTap)
-            }
+    public nonisolated static func open(in target: pid_t) async -> Bool {
+        if target == ProcessInfo.processInfo.processIdentifier {
+            // Accessibility doesn't find the item in MenuMan's own menu bar.
+            await MainActor.run { NSApp.orderFrontCharacterPalette(nil) }
+            return true
         }
+        guard let item = menuItem(in: target) else {
+            log.notice("Emoji & Symbols: process \(target) has no menu item")
+            return false
+        }
+        // A press can time out and still work, so a failure here has no second attempt.
+        let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        log.notice("Emoji & Symbols: pressed the menu item of process \(target), result \(result.rawValue)")
+        return true
     }
 
     /// The app's own Edit > Emoji & Symbols item. AppKit names an item after its action, in every language.
