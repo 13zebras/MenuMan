@@ -1,5 +1,6 @@
 import Foundation
 @testable import MenuManCore
+import Observation
 import Testing
 
 private let own = "com.13zebras.MenuMan.dev"
@@ -15,8 +16,13 @@ final class FakeSource: AppSource {
 
     var iconOwners: Set<String> = []
     var events = AsyncStream<IconEvent>.makeStream()
+    private(set) var presses = 0
 
-    func openIcon(in _: [pid_t]) -> AsyncStream<IconEvent> { events.stream }
+    func openIcon(in _: [pid_t]) -> AsyncStream<IconEvent> {
+        presses += 1
+        return events.stream
+    }
+
     var installed: [String: String] = [
         caffeine: "/Applications/Caffeine.app",
         timer: "/Users/me/Applications/Alarm.app",
@@ -81,7 +87,7 @@ final class MenuBarAppsTests {
         switches.move(caffeine, to: .hidden)
         store.ignoresWrites = true
         apps.pick(apps.hidden[0]) { Issue.record("Opened after a failed switch change") }
-        #expect(apps.pickError != nil)
+        #expect(apps.pickMessage != nil)
         #expect(switches.picked == nil)
         #expect(switches.isAllowed[caffeine] == false)
         store.ignoresWrites = false
@@ -106,14 +112,14 @@ final class MenuBarAppsTests {
         switches.move(caffeine, to: .hidden)
         let entry = try #require(apps.hidden.first)
         apps.pick(entry) { Issue.record("Opened a stopped app") }
-        #expect(apps.pickError == "Caffeine isn’t running.")
+        #expect(apps.pickMessage == "Caffeine isn’t running.")
         #expect(store.writes == 1)
         apps.barClosed()
-        #expect(apps.pickError == nil)
+        #expect(apps.pickMessage == nil)
     }
 
     @Test(arguments: [true, false])
-    func `missing icons and presses with no response explain the problem and hide again`(found: Bool) async throws {
+    func `missing icons and rejected presses explain the problem and hide again`(found: Bool) async throws {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()
         switches.move(caffeine, to: .hidden)
@@ -122,7 +128,7 @@ final class MenuBarAppsTests {
         source.events.continuation.finish()
         apps.pick(entry) { Issue.record("Closed the bar on failure") }
         await apps.picking?.value
-        #expect(apps.pickError?.contains(found ? "didn’t open" : "Couldn’t find") == true)
+        #expect(apps.pickMessage?.contains(found ? "didn’t respond" : "Couldn’t find") == true)
         #expect(switches.isAllowed[caffeine] == false)
     }
 
@@ -133,6 +139,7 @@ final class MenuBarAppsTests {
         switches.move(caffeine, to: .hidden)
         let entry = try #require(apps.hidden.first)
         source.events.continuation.yield(.pressing(1))
+        source.events.continuation.yield(.accepted)
         source.events.continuation.yield(.opened)
         var opened = false
         apps.pick(entry) {
@@ -142,12 +149,12 @@ final class MenuBarAppsTests {
             if quit {
                 self.source.running = []
             } else {
-                self.source.events.continuation.finish()
+                self.source.events.continuation.yield(.closed)
             }
         }
         await apps.picking?.value
         #expect(opened)
-        #expect(apps.pickError == nil)
+        #expect(apps.pickMessage == nil)
         #expect(switches.isAllowed[caffeine] == false)
     }
 
@@ -291,5 +298,40 @@ final class MenuBarAppsTests {
         apps.refresh()
         await apps.reading?.value
         #expect(!apps.littleSnitchIsUnreadable, "Nothing can be read then")
+    }
+}
+
+extension MenuBarAppsTests {
+    enum Action: Sendable { case none, openAndClose, leaveOpen }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [Action.none, .openAndClose, .leaveOpen])
+    func `an accepted action gets one press and time to open the menu by hand`(action: Action) async {
+        source.running = [app(caffeine)]
+        let (apps, switches) = await launch()
+        switches.move(caffeine, to: .hidden)
+        #expect(apps.manualClickTime == .seconds(10))
+        apps.manualClickTime = .milliseconds(250)
+        let events = source.events.continuation
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        apps.pick(apps.hidden[0]) { Issue.record("Closed the bar for a manual click") }
+        for await message in Observations({ apps.pickMessage }) where message != nil {
+            #expect(message?.contains("10 seconds") == true)
+            break
+        }
+        apps.barClosed()
+        #expect(apps.pickMessage == nil)
+        #expect(switches.isAllowed[caffeine] == true)
+        if action != .none { events.yield(.opened) }
+        if action == .openAndClose { events.yield(.closed) }
+        await apps.pickTimeout?.value
+        #expect(switches.isAllowed[caffeine] == (action == .leaveOpen))
+        if action == .leaveOpen {
+            events.yield(.closed)
+            await apps.picking?.value
+        }
+        #expect(source.presses == 1)
+        #expect(switches.isAllowed[caffeine] == false)
+        #expect(apps.pickMessage == nil)
     }
 }

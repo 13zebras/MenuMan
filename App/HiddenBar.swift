@@ -45,7 +45,7 @@ final class HiddenBar: NSObject {
         updates = Task {
             let views = Observations {
                 HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
-                              error: apps.pickError, bar: self)
+                              message: apps.pickMessage, bar: self)
             }
             for await view in views {
                 guard !Task.isCancelled else { return }

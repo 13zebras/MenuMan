@@ -15,7 +15,9 @@ public struct RunningApp: Sendable {
 
 public enum IconEvent: Sendable {
     case pressing(pid_t)
+    case accepted
     case opened
+    case closed
 }
 
 /// What macOS knows about apps. Tests use a made-up one.
@@ -28,7 +30,7 @@ public protocol AppSource {
     func watch(onChange: @escaping @MainActor () -> Void)
     /// The bundle IDs of the apps whose menu bar icons Accessibility can read.
     func withIcons(_ apps: [RunningApp]) async -> Set<String>
-    /// Finishes when the opened item closes, or when the attempt fails.
+    /// Watches the item until cancellation, or finishes if the attempt fails.
     func openIcon(in processes: [pid_t]) -> AsyncStream<IconEvent>
     /// Where the app is, or nil if it isn't on this Mac.
     func url(of bundleID: String) -> URL?
@@ -86,7 +88,7 @@ public final class WorkspaceApps: AppSource {
                 for pid in processes {
                     guard let icon = Self.firstIcon(in: pid) else { continue }
                     guard Self.isOnScreen(icon) else { return }
-                    IconObserver(events: events).press(icon, pid: pid)
+                    IconObserver(pid: pid, events: events).press(icon)
                     return
                 }
             }
@@ -127,14 +129,21 @@ public final class WorkspaceApps: AppSource {
 
 /// One thread owns the observer and its elements for the lifetime of a pick.
 private final class IconObserver {
+    private let pid: pid_t
+    private let app: AXUIElement
     private let events: AsyncStream<IconEvent>.Continuation
     private var opened: AXUIElement?
+    private var isWindow = false
+    private var previousWindows: [AXUIElement]?
+    private var notifications: Set<String> = []
 
-    init(events: AsyncStream<IconEvent>.Continuation) {
+    init(pid: pid_t, events: AsyncStream<IconEvent>.Continuation) {
+        self.pid = pid
+        app = AXUIElementCreateApplication(pid)
         self.events = events
     }
 
-    func press(_ icon: AXUIElement, pid: pid_t) {
+    func press(_ icon: AXUIElement) {
         var observer: AXObserver?
         AXObserverCreate(pid, { _, element, name, context in
             guard let context else { return }
@@ -142,14 +151,16 @@ private final class IconObserver {
             pick.receive(name as String, element: element)
         }, &observer)
         guard let observer else { return }
-        let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         for name in [kAXMenuOpenedNotification, kAXMenuClosedNotification, kAXCreatedNotification,
-                     kAXFocusedWindowChangedNotification, kAXWindowCreatedNotification,
-                     kAXUIElementDestroyedNotification]
+                     kAXWindowCreatedNotification, kAXUIElementDestroyedNotification,
+                     kAXWindowMiniaturizedNotification, kAXApplicationDeactivatedNotification,
+                     kAXFocusedWindowChangedNotification]
         {
             let context = Unmanaged.passUnretained(self).toOpaque()
-            AXObserverAddNotification(observer, app, name as CFString, context)
+            if AXObserverAddNotification(observer, app, name as CFString, context) == .success {
+                notifications.insert(name)
+            }
         }
         // Cancellation uses only CFRunLoop's cross-thread scheduling and wake-up calls.
         nonisolated(unsafe) let loop = CFRunLoopGetCurrent()!
@@ -164,30 +175,47 @@ private final class IconObserver {
             CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
             CFRunLoopWakeUp(loop)
         }
+        previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
         guard case .enqueued = events.yield(.pressing(pid)) else { return }
         AXUIElementSetMessagingTimeout(icon, 0.25)
         var result = AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
         if result == .actionUnsupported {
             result = AXUIElementPerformAction(icon, kAXPressAction as CFString)
         }
-        // A menu tracking loop can outlast the AX timeout. Only its notifications confirm success.
+        // A menu tracking loop can outlast the AX timeout. Never retry an ambiguous press.
         guard result == .success || result == .cannotComplete else { return }
-        // Backstop for apps that never send a close notification.
-        CFRunLoopRunInMode(.defaultMode, 600, false)
+        if result == .success { events.yield(.accepted) }
+        CFRunLoopRun()
     }
 
     private func receive(_ name: String, element: AXUIElement) {
         if let opened {
-            if name == kAXMenuClosedNotification || name == kAXUIElementDestroyedNotification, element == opened {
-                CFRunLoopStop(CFRunLoopGetCurrent())
+            let closed = element == opened && [kAXMenuClosedNotification, kAXUIElementDestroyedNotification,
+                                               kAXWindowMiniaturizedNotification].contains(name)
+            let lostFocus = name == kAXApplicationDeactivatedNotification ||
+                (name == kAXFocusedWindowChangedNotification && element != opened)
+            if closed || (isWindow && lostFocus) {
+                self.opened = nil
+                isWindow = false
+                events.yield(.closed)
             }
             return
         }
-        if name == kAXCreatedNotification || name == kAXFocusedWindowChangedNotification {
-            let role = WorkspaceApps.value(of: kAXRoleAttribute, in: element) as? String
-            guard role == kAXPopoverRole || role == kAXWindowRole else { return }
-        } else if name != kAXMenuOpenedNotification, name != kAXWindowCreatedNotification {
-            return
+        // Don't start an unbounded wait for a closing event we couldn't subscribe to.
+        let canObserveDestruction = notifications.contains(kAXUIElementDestroyedNotification)
+        switch name {
+        case kAXMenuOpenedNotification:
+            guard canObserveDestruction || notifications.contains(kAXMenuClosedNotification) else { return }
+        case kAXCreatedNotification:
+            guard canObserveDestruction,
+                  WorkspaceApps.value(of: kAXRoleAttribute, in: element) as? String == kAXPopoverRole else { return }
+        case kAXWindowCreatedNotification:
+            // Focus alone could be an existing window brought to the front by an action.
+            guard canObserveDestruction, let previousWindows, !previousWindows.contains(element),
+                  let focused = WorkspaceApps.value(of: kAXFocusedWindowAttribute, in: app),
+                  CFEqual(focused, element) else { return }
+            isWindow = true
+        default: return
         }
         opened = element
         events.yield(.opened)

@@ -5,12 +5,12 @@ struct HiddenBarView: View, Equatable {
     let entries: [MenuBarApp]
     let style: HiddenBarStyle
     let spacing: HiddenBarSpacing
-    let error: String?
+    let message: String?
     let bar: HiddenBar
 
     var body: some View {
         VStack(alignment: .leading) {
-            if let error { Text(error).foregroundStyle(.secondary) }
+            if let message { Text(message).foregroundStyle(.secondary) }
             if entries.isEmpty {
                 Text("No hidden apps").foregroundStyle(.secondary).padding(4)
             } else {
