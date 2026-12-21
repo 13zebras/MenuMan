@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 @testable import MenuManCore
 import ServiceManagement
 import Testing
@@ -58,6 +58,16 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).icon == .ellipsis)
         defaults.set("removed style", forKey: "iconStyle")
         #expect(Preferences(defaults: defaults).icon == .chevron)
+    }
+
+    @Test
+    func `the hidden bar's shortcut survives a relaunch, and can be removed`() {
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
+        let shortcut = Shortcut(keyCode: 11, modifiers: [.control, .option], characters: "b")
+        Preferences(defaults: defaults).hiddenBarShortcut = shortcut
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == shortcut)
+        Preferences(defaults: defaults).hiddenBarShortcut = nil
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
     }
 
     @Test

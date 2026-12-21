@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
+    let hiddenBarShortcut: GlobalShortcut
 
     var body: some View {
         Form {
@@ -15,6 +16,18 @@ struct SettingsView: View {
             } label: {
                 Text("Icon style")
                 Text("Sets the icon that \(MenuManApp.name) shows in the menu bar.")
+            }
+            LabeledContent {
+                ShortcutRecorder(shortcut: $preferences.hiddenBarShortcut)
+            } label: {
+                Text("Hidden bar shortcut")
+                Text("Opens and closes the hidden bar from every app.")
+            }
+            if hiddenBarShortcut.isRefused {
+                Label(
+                    "macOS refused this shortcut. Another app may use it.",
+                    systemImage: "exclamationmark.triangle.fill",
+                )
             }
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
                 Text("Start at login")

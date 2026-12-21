@@ -17,7 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var permissions = Permissions(switches: switches, apps: apps)
     let preferences = Preferences(defaults: .standard)
     let loginItem = LoginItem(service: SMAppService.mainApp, defaults: .standard)
+    private(set) lazy var hiddenBarShortcut = GlobalShortcut { [weak self] in self?.openHiddenBar() }
     private var menuBarItem: MenuBarItem?
+    private var emptyMenuBarClicks: EmptyMenuBarClicks?
     private var setupWindow: NSWindow?
     private var setupChecks: Task<Void, Never>?
     private var terminationSignal: any DispatchSourceSignal?
@@ -40,6 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(checkPermissions), name: NSMenu.didBeginTrackingNotification, object: nil,
         )
         showMenuBarItem()
+        emptyMenuBarClicks = EmptyMenuBarClicks { [weak self] _, _ in self?.openHiddenBar() }
+        Task {
+            for await shortcut in Observations({ [preferences] in preferences.hiddenBarShortcut }) {
+                hiddenBarShortcut.set(shortcut)
+            }
+        }
         switches.applyLists()
         apps.refresh()
         openSetupForMissingPermissions()
@@ -63,7 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// For a left click on MenuMan's icon. The bar itself comes with 13Z-1000.
+    /// For a left click on MenuMan's icon or an empty part of the menu bar, and for the shortcut. The bar itself comes
+    /// with 13Z-1000.
     func openHiddenBar() {
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
