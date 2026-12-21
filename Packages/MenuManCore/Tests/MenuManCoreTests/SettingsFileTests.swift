@@ -37,6 +37,7 @@ private let damaged = [
     changed("\"dot\"", to: "\"star\""),
     changed("\"horizontal\"", to: "3"),
     changed("\"large\"", to: "\"huge\""),
+    changed("\"showsTextInput\": true", to: "\"showsTextInput\": 1"),
     changed("\"control\"", to: "\"hyper\""),
     changed("[\"control\", \"option\"]", to: "[]"),
     changed("\"keyCode\": 11", to: "\"keyCode\": -1"),
@@ -78,6 +79,7 @@ final class SettingsFileTests {
         first.preferences.icon = .ellipsis
         first.preferences.barStyle = .horizontal
         first.preferences.barSpacing = .small
+        first.preferences.showsTextInput = true
         first.record(
             hiddenBar: Shortcut(keyCode: 96, modifiers: [.shift, .command], characters: nil),
             showEverything: Shortcut(keyCode: 97, modifiers: [], characters: nil),
@@ -93,7 +95,7 @@ final class SettingsFileTests {
         try first.importFile(fresh)
         #expect(first.switches.hidden.isEmpty && first.switches.alwaysHidden.isEmpty)
         #expect(first.preferences.hiddenBarShortcut == nil && first.preferences.showEverythingShortcut == nil)
-        #expect(first.loginItem.isOn)
+        #expect(first.loginItem.isOn && !first.preferences.showsTextInput)
         try first.expectStored(caffeine: true, timer: true, "The reset shows every app again")
         try first.importFile(exported)
         #expect(first.file == state)
@@ -122,6 +124,7 @@ final class SettingsFileTests {
         #expect(file.iconStyle == .dot)
         #expect(file.hiddenBarStyle == .horizontal)
         #expect(file.hiddenBarSpacing == .large)
+        #expect(file.showsTextInput)
         #expect(file.hiddenBarShortcut?.description == "⌃⌥B")
         #expect(file.hiddenBarClosing.delay == .seconds(25))
         #expect(!file.hiddenBarClosing.onPick && file.hiddenBarClosing.onClickElsewhere)
@@ -199,6 +202,7 @@ final class SettingsFileTests {
         install.preferences.icon = .dot
         install.preferences.barStyle = .horizontal
         install.preferences.barSpacing = .large
+        install.preferences.showsTextInput = true
         install.preferences.barClosing.onlyByUser = true
         install.record(
             hiddenBar: Shortcut(keyCode: 96, modifiers: [], characters: nil),

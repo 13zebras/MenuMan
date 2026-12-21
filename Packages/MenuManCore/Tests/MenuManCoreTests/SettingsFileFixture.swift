@@ -15,6 +15,7 @@ let validSettingsFile = """
   "iconStyle": "dot",
   "hiddenBarStyle": "horizontal",
   "hiddenBarSpacing": "large",
+  "showsTextInput": true,
   "hiddenBarShortcut": {"keyCode": 11, "modifiers": ["control", "option"], "key": "B"},
   "hiddenBarClosing": {
     "onPick": false, "onClickElsewhere": true, "afterSeconds": true, "onlyByUser": false, "seconds": 25

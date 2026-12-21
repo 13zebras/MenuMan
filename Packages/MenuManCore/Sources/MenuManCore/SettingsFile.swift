@@ -38,6 +38,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     var iconStyle = MenuBarIcon.chevron
     var hiddenBarStyle = HiddenBarStyle.vertical
     var hiddenBarSpacing = HiddenBarSpacing.medium
+    var showsTextInput = false
     var hiddenBarShortcut: Shortcut?
     var hiddenBarClosing = HiddenBarClosing()
     var showEverythingShortcut: Shortcut?
@@ -59,6 +60,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         hiddenBarStyle = try file.decodeIfPresent(HiddenBarStyle.self, forKey: .hiddenBarStyle) ?? hiddenBarStyle
         hiddenBarSpacing = try file.decodeIfPresent(HiddenBarSpacing.self, forKey: .hiddenBarSpacing)
             ?? hiddenBarSpacing
+        showsTextInput = try file.decodeIfPresent(Bool.self, forKey: .showsTextInput) ?? showsTextInput
         hiddenBarShortcut = try file.decodeIfPresent(Shortcut.self, forKey: .hiddenBarShortcut)
         hiddenBarClosing = try file.decodeIfPresent(HiddenBarClosing.self, forKey: .hiddenBarClosing)
             ?? hiddenBarClosing
@@ -102,6 +104,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         iconStyle = preferences.icon
         hiddenBarStyle = preferences.barStyle
         hiddenBarSpacing = preferences.barSpacing
+        showsTextInput = preferences.showsTextInput
         hiddenBarShortcut = preferences.hiddenBarShortcut
         hiddenBarClosing = preferences.barClosing
         showEverythingShortcut = preferences.showEverythingShortcut
@@ -128,6 +131,7 @@ public struct SettingsFile: Codable, Equatable, Sendable {
         preferences.icon = iconStyle
         preferences.barStyle = hiddenBarStyle
         preferences.barSpacing = hiddenBarSpacing
+        preferences.showsTextInput = showsTextInput
         preferences.barClosing = hiddenBarClosing
         // The hidden bar can only get the shortcut of Show Everything once that gives it up, as in a file that swaps
         // the two.
