@@ -57,26 +57,6 @@ public enum EmojiPicker {
     }
 }
 
-@MainActor
-public enum KeyboardViewer {
-    // Undocumented: the Accessibility Keyboard setting, which Apple's "Show Keyboard Viewer" turns on. macOS has no
-    // public call that opens the viewer, and opens it when this value changes to true.
-    private static let domain = "com.apple.universalaccess" as CFString
-    private static let key = "virtualKeyboardOnOff" as CFString
-
-    /// False if macOS refused the change, as it does for an app without MenuMan's permissions.
-    public static func open() -> Bool {
-        // A value that is already true would be no change, if the viewer was closed without turning it off.
-        if CFPreferencesCopyAppValue(key, domain) as? Bool == true, !set(false) { return false }
-        return set(true)
-    }
-
-    private static func set(_ isOn: Bool) -> Bool {
-        CFPreferencesSetAppValue(key, isOn ? kCFBooleanTrue : kCFBooleanFalse, domain)
-        return CFPreferencesAppSynchronize(domain)
-    }
-}
-
 public enum KeyboardSettings {
     @MainActor
     public static func open() {

@@ -8,4 +8,4 @@ Throwaway scripts from the hiding experiment (13Z-994). They are for reference, 
 | `watch.py` | Times how fast the menu bar changes after a flip. |
 | `flip.py`, `flip.swift`, `flip2.swift` | Command-line attempts. They do not change the menu bar live. |
 | `add.py` | Adds a record for an app by writing the file directly. |
-| `Input.swift`, `build-input.sh`, `palettes.swift` | Input source tests. Selecting a palette input source shows nothing. Emoji & Symbols opens when the front app's own menu item is pressed through Accessibility. Keyboard Viewer opens when `virtualKeyboardOnOff` in `com.apple.universalaccess` is set to true (13Z-1005). |
+| `Input.swift`, `build-input.sh`, `palettes.swift` | Input source tests. Selecting a palette input source shows nothing. Emoji & Symbols opens when the front app's own menu item is pressed through Accessibility. Keyboard Viewer has no reliable public way: setting `virtualKeyboardOnOff` in `com.apple.universalaccess` to true opens it only after Apple's own menu item has opened it since login, and not again after its close button (13Z-1005). |
