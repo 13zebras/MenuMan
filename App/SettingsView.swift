@@ -1,43 +1,53 @@
+import CoreTransferable
 import MenuManCore
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    let apps: MenuBarApps
+    let switches: MenuBarSwitches
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
     let hiddenBarShortcut: GlobalShortcut
 
     var body: some View {
-        Form {
-            Picker(selection: $preferences.icon) {
-                ForEach(MenuBarIcon.allCases, id: \.self) { icon in
-                    Label(icon.name, systemImage: icon.symbolName).tag(icon)
+        VStack(alignment: .leading, spacing: 16) {
+            AppLists(apps: apps, switches: switches)
+            Divider()
+            HStack(alignment: .top, spacing: 24) {
+                hiddenBarSettings
+                Divider()
+                generalSettings
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+        .frame(width: 1020, height: 540)
+        // After a visit to System Settings, and each time this window opens.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            loginItem.refresh()
+        }
+    }
+
+    private var hiddenBarSettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingRow("Hidden bar style", "Show app names in a list or icons in a row.") {
+                Picker("Hidden bar style", selection: $preferences.barStyle) {
+                    Text("Vertical list").tag(HiddenBarStyle.vertical)
+                    Text("Horizontal row").tag(HiddenBarStyle.horizontal)
                 }
-            } label: {
-                Text("Icon style")
-                Text("Sets the icon that \(MenuManApp.name) shows in the menu bar.")
             }
-            Picker(selection: $preferences.barStyle) {
-                Text("Vertical list").tag(HiddenBarStyle.vertical)
-                Text("Horizontal row").tag(HiddenBarStyle.horizontal)
-            } label: {
-                Text("Hidden bar style")
-                Text("Shows hidden apps in a list with names or a row of icons.")
+            SettingRow("Icon spacing", "Set the space between icons in the horizontal row.") {
+                Picker("Icon spacing", selection: $preferences.barSpacing) {
+                    Text("Small").tag(HiddenBarSpacing.small)
+                    Text("Medium").tag(HiddenBarSpacing.medium)
+                    Text("Large").tag(HiddenBarSpacing.large)
+                }
+                .disabled(preferences.barStyle != .horizontal)
             }
-            Picker(selection: $preferences.barSpacing) {
-                Text("Small").tag(HiddenBarSpacing.small)
-                Text("Medium").tag(HiddenBarSpacing.medium)
-                Text("Large").tag(HiddenBarSpacing.large)
-            } label: {
-                Text("Icon spacing")
-                Text("Sets the space between icons in the horizontal row.")
-            }
-            .disabled(preferences.barStyle != .horizontal)
-            LabeledContent {
+            SettingRow("Hidden bar shortcut", "Open and close the hidden bar from any app.") {
                 ShortcutRecorder(shortcut: $preferences.hiddenBarShortcut)
-            } label: {
-                Text("Hidden bar shortcut")
-                Text("Opens and closes the hidden bar from every app.")
             }
             if hiddenBarShortcut.isRefused {
                 Label(
@@ -45,36 +55,205 @@ struct SettingsView: View {
                     systemImage: "exclamationmark.triangle.fill",
                 )
             }
-            Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
-                Text("Start at login")
-                Text("Opens \(MenuManApp.name) when you log in to your Mac.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var generalSettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingRow("Icon style", "Choose the icon for \(MenuManApp.name) in the menu bar.") {
+                Picker("Icon style", selection: $preferences.icon) {
+                    ForEach(MenuBarIcon.allCases, id: \.self) { icon in
+                        Label(icon.name, systemImage: icon.symbolName).tag(icon)
+                    }
+                }
+            }
+            SettingRow("Start at login", "Open \(MenuManApp.name) when you log in to your Mac.") {
+                Toggle("Start at login", isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin))
+                    .toggleStyle(.switch)
             }
             if loginItem.needsApproval {
-                LabeledContent {
-                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-                } label: {
+                HStack {
                     Label(
                         "\(MenuManApp.name) is turned off in System Settings > General > Login Items & Extensions.",
                         systemImage: "exclamationmark.triangle.fill",
                     )
+                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
                 }
             }
             if let error = loginItem.error {
                 Label("Start at login didn't change: \(error)", systemImage: "exclamationmark.triangle.fill")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
-        // After a visit to System Settings, and each time this window opens.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            loginItem.refresh()
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func setStartAtLogin(_ isOn: Bool) {
         loginItem.setOn(isOn)
         // Only System Settings can turn it on then.
         if isOn, loginItem.needsApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+}
+
+private struct SettingRow<Control: View>: View {
+    let title: String
+    let explanation: String
+    let control: Control
+
+    init(_ title: String, _ explanation: String, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.explanation = explanation
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(explanation).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            control.labelsHidden().fixedSize()
+        }
+    }
+}
+
+private struct AppLists: View {
+    let apps: MenuBarApps
+    let switches: MenuBarSwitches
+    @State private var dragSource = UUID()
+
+    var body: some View {
+        let all = apps.all
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Drag apps between lists to hide or show them. If an app has two icons, both hide together.")
+            HStack(spacing: 12) {
+                column(
+                    "Visible", "Command-drag icons in the menu bar to reorder them.",
+                    group: .visible, rows: all.filter { $0.group == .visible },
+                )
+                column(
+                    "Hidden", "Drag apps up or down to set the order in the hidden bar.",
+                    group: .hidden, rows: apps.hidden,
+                )
+                column(
+                    "Always Hidden", "These apps stay out of the menu bar and the hidden bar.",
+                    group: .alwaysHidden, rows: all.filter { $0.group == .alwaysHidden },
+                )
+            }
+            if apps.littleSnitchIsUnreadable {
+                Label(
+                    "In Little Snitch, turn on Security > Allow GUI Scripting access to Little Snitch.",
+                    systemImage: "info.circle",
+                )
+            }
+            if let problem = switches.problem {
+                Label(problem.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+            }
+        }
+    }
+
+    private func column(
+        _ title: String, _ explanation: String, group: MenuBarSwitches.Group, rows: [MenuBarApp],
+    ) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    Text(rows.count, format: .number).foregroundStyle(.secondary)
+                }
+                Text(explanation).font(.callout).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                Divider()
+                List {
+                    ForEach(rows) { app in
+                        row(app, in: rows)
+                    }
+                    .dropDestination(for: DraggedApp.self) { items, offset in
+                        drop(items, into: group, at: offset, in: rows)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel(title)
+                .overlay {
+                    if rows.isEmpty {
+                        Text("Drop apps here")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .dropDestination(for: DraggedApp.self) { items, _ in
+                                drop(items, into: group, at: 0, in: rows)
+                            }
+                    }
+                }
+            }
+            .padding(6)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func drop(_ items: [DraggedApp], into group: MenuBarSwitches.Group, at offset: Int, in rows: [MenuBarApp]) {
+        guard let item = items.first, item.source == dragSource,
+              let app = apps.all.first(where: { $0.id == item.bundleID }) else { return }
+        if group == .hidden {
+            switches.dropInHidden(app.id, at: offset, in: rows)
+        } else if app.group != group || app.isNew {
+            switches.move(app.id, to: group)
+        }
+    }
+
+    private func row(_ app: MenuBarApp, in rows: [MenuBarApp]) -> some View {
+        let off = app.group == .visible && switches.isAllowed[app.id] == false
+        return HStack {
+            HStack {
+                Image(nsImage: app.icon).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                Text(app.name).lineLimit(1).help(app.name)
+                Spacer()
+                if app.isNew {
+                    Text("New").font(.caption.bold()).foregroundStyle(.tint)
+                }
+                if off {
+                    Text("Off in System Settings").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+            .draggable(DraggedApp(source: dragSource, bundleID: app.id))
+            Menu {
+                if app.group != .visible {
+                    Button("Move to Visible") { switches.move(app.id, to: .visible) }
+                } else if off || app.isNew {
+                    Button(off ? "Turn On in Menu Bar" : "Keep Visible") { switches.move(app.id, to: .visible) }
+                }
+                if app.group != .hidden {
+                    Button("Move to Hidden") { switches.move(app.id, to: .hidden) }
+                }
+                if app.group != .alwaysHidden {
+                    Button("Move to Always Hidden") { switches.move(app.id, to: .alwaysHidden) }
+                }
+                if app.group == .hidden, let index = rows.firstIndex(where: { $0.id == app.id }) {
+                    Divider()
+                    Button("Move Up") { switches.dropInHidden(app.id, at: index - 1, in: rows) }
+                        .disabled(index == 0)
+                    Button("Move Down") { switches.dropInHidden(app.id, at: index + 2, in: rows) }
+                        .disabled(index == rows.count - 1)
+                }
+            } label: {
+                Label("Move \(app.name)", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .help("Move \(app.name)")
+            .fixedSize()
+        }
+    }
+}
+
+private nonisolated struct DraggedApp: Codable, Transferable {
+    let source: UUID
+    let bundleID: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
     }
 }

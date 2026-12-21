@@ -19,13 +19,9 @@ struct MenuContent: View {
         if delegate.switches.problem != nil || !delegate.apps.hasAccessibility {
             Divider()
         }
-        #if DEBUG
-            // shortcut: a list for testing, remove it when Settings has the three lists (13Z-1004)
-            appList
-            Divider()
-        #endif
         Button("Settings…") {
             NSApplication.shared.activate()
+            delegate.apps.refresh()
             openSettings()
         }
         Divider()
@@ -33,30 +29,4 @@ struct MenuContent: View {
             NSApplication.shared.terminate(nil)
         }
     }
-
-    #if DEBUG
-        @ViewBuilder
-        private var appList: some View {
-            if delegate.apps.littleSnitchIsUnreadable {
-                Text("Little Snitch can't be read.")
-            }
-            ForEach(delegate.apps.all) { app in
-                Picker(selection: Binding(
-                    get: { app.group },
-                    set: { delegate.switches.move(app.id, to: $0) },
-                )) {
-                    Text("Visible").tag(MenuBarSwitches.Group.visible)
-                    Text("Hidden").tag(MenuBarSwitches.Group.hidden)
-                    Text("Always Hidden").tag(MenuBarSwitches.Group.alwaysHidden)
-                } label: {
-                    Label {
-                        Text(app.isNew ? "\(app.name) (new)" : app.name)
-                    } icon: {
-                        Image(nsImage: app.icon)
-                    }
-                    .labelStyle(.titleAndIcon)
-                }
-            }
-        }
-    #endif
 }

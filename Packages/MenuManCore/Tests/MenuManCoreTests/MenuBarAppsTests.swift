@@ -90,6 +90,63 @@ final class MenuBarAppsTests {
     }
 
     @Test
+    func `dropping into Hidden uses the displayed gap and keeps missing apps across launches`() async {
+        let (apps, switches) = await launch()
+        let missing = "com.example.deleted"
+        switches.move(missing, to: .hidden)
+        switches.dropInHidden(timer, at: 0, in: apps.hidden)
+        switches.move(caffeine, to: .alwaysHidden)
+        switches.dropInHidden(caffeine, at: 0, in: apps.hidden)
+        #expect(switches.hidden == [missing, caffeine, timer])
+        #expect(switches.alwaysHidden.isEmpty)
+        #expect(store.writes == 2)
+        #expect(await launch().1.hidden == [missing, caffeine, timer])
+    }
+
+    @Test
+    func `reordering in either direction keeps the other apps in order without writing switches`() async {
+        source.installed[untracked] = "/Applications/New.app"
+        let (apps, switches) = await launch()
+        for bundleID in [caffeine, timer, untracked] {
+            switches.move(bundleID, to: .hidden)
+        }
+        let writes = store.writes
+        switches.dropInHidden(caffeine, at: 2, in: apps.hidden)
+        #expect(switches.hidden == [timer, caffeine, untracked])
+        switches.dropInHidden(timer, at: 3, in: apps.hidden)
+        #expect(switches.hidden == [caffeine, untracked, timer])
+        switches.dropInHidden(timer, at: 0, in: apps.hidden)
+        #expect(switches.hidden == [timer, caffeine, untracked])
+        #expect(store.writes == writes)
+        switches.move(caffeine, to: .alwaysHidden)
+        #expect(switches.hidden == [timer, untracked])
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.hidden == [timer, untracked, caffeine])
+    }
+
+    @Test(arguments: [0, 1])
+    func `dropping on either side of the same row leaves even missing apps in place`(offset: Int) async {
+        let (apps, switches) = await launch()
+        let order = [caffeine, "com.example.deleted", timer]
+        for bundleID in order {
+            switches.move(bundleID, to: .hidden)
+        }
+        switches.dropInHidden(caffeine, at: offset, in: apps.hidden)
+        #expect(switches.hidden == order)
+    }
+
+    @Test
+    func `dropping a new app into Hidden clears the badge and hides the icon`() async throws {
+        let (apps, switches) = await launch()
+        source.installed[untracked] = "/Applications/New.app"
+        try store.changeOutside(tracked([caffeine, timer, untracked]))
+        #expect(apps.hasNewApps)
+        switches.dropInHidden(untracked, at: 0, in: apps.hidden)
+        #expect(!apps.hasNewApps)
+        #expect(switches.isAllowed[untracked] == false)
+    }
+
+    @Test
     func `lists the tracked apps by name, with their groups`() async {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()

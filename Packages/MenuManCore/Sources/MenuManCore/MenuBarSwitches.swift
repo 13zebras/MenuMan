@@ -68,15 +68,38 @@ public final class MenuBarSwitches {
     /// Puts an app in a group, and turns its switch on or off at once. An app that macOS doesn't track yet is hidden
     /// when its first icon appears.
     public func move(_ bundleID: String, to group: Group) {
+        move(bundleID, to: group, before: nil)
+    }
+
+    /// The drop offset is a gap in the displayed list, before removing the dragged row.
+    public func dropInHidden(_ bundleID: String, at offset: Int, in rows: [MenuBarApp]) {
+        guard (0 ... rows.count).contains(offset) else { return }
+        // Deleted apps still have places in the stored list, so use a neighbor, not the row number.
+        let next = offset < rows.count ? rows[offset].id : nil
+        if let index = rows.firstIndex(where: { $0.id == bundleID }) {
+            guard offset != index, offset != index + 1, hidden.contains(bundleID) else { return }
+            placeInHidden(bundleID, before: next)
+        } else {
+            move(bundleID, to: .hidden, before: next)
+        }
+    }
+
+    private func placeInHidden(_ bundleID: String, before next: String?) {
+        var order = hidden.filter { $0 != bundleID }
+        order.insert(bundleID, at: next.flatMap { order.firstIndex(of: $0) } ?? order.endIndex)
+        hidden = order
+    }
+
+    private func move(_ bundleID: String, to group: Group, before next: String?) {
         sorted?.insert(bundleID)
         // An outside change may not be reported yet. The lists would undo it otherwise.
         switchesChanged()
         guard group != self.group(of: bundleID) || group == .visible else { return }
-        hidden.removeAll { $0 == bundleID }
+        if group != .hidden { hidden.removeAll { $0 == bundleID } }
         alwaysHidden.removeAll { $0 == bundleID }
         switch group {
         case .visible: break
-        case .hidden: hidden.append(bundleID)
+        case .hidden: placeInHidden(bundleID, before: next)
         case .alwaysHidden: alwaysHidden.append(bundleID)
         }
         // Also if it was off before MenuMan touched it: the user asks for it here.
