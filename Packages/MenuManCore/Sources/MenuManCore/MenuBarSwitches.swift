@@ -130,10 +130,14 @@ public final class MenuBarSwitches {
         case .alwaysHidden: alwaysHidden.append(bundleID)
         }
         // Also if it was off before MenuMan touched it: the user asks for it here.
-        applyLists(turningOn: group == .visible ? [bundleID] : [])
-        if group == .visible, updateProblem == .writeFailed, isAllowed[bundleID] == false {
-            waitingToShow.insert(bundleID)
-        }
+        showOrWait(group == .visible ? [bundleID] : [])
+    }
+
+    /// Applies the lists, and turns these apps on. After any failure, also without access, they wait for the next
+    /// update that works.
+    private func showOrWait(_ bundleIDs: Set<String>) {
+        applyLists(turningOn: bundleIDs)
+        if updateProblem != nil { waitingToShow.formUnion(bundleIDs.filter { isAllowed[$0] != true }) }
     }
 
     /// Takes these apps as sorted, so that only later ones are new. Does nothing after the first time.
@@ -328,9 +332,6 @@ public extension MenuBarSwitches {
         sorted?.formUnion(listed)
         hidden = newHidden
         alwaysHidden = newAlwaysHidden
-        applyLists(turningOn: removed)
-        if updateProblem == .writeFailed {
-            toTurnOn.formUnion(removed.filter { isAllowed[$0] == false })
-        }
+        showOrWait(removed)
     }
 }

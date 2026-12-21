@@ -59,7 +59,7 @@ extension SettingsFileTests {
     }
 }
 
-/// Show Everything, which is no setting: an import leaves it as it is.
+/// Show Everything, which is no setting, so an import leaves it as it is. And failures of the switches.
 extension SettingsFileTests {
     private func lists(hidden: [String] = [], alwaysHidden: [String] = []) throws -> Data {
         try JSONSerialization.data(
@@ -137,6 +137,37 @@ extension SettingsFileTests {
         try install.expectStored(caffeine: false, timer: true)
         #expect(install.switches.restore())
         try install.expectStored(caffeine: true, timer: true)
+    }
+
+    @Test(arguments: [SwitchProblem.noAccess, .unreadable, .writeFailed], [false, true])
+    func `an app that was already off, and is shown during a failure, is shown by Try Again`(
+        problem: SwitchProblem, byImport: Bool,
+    ) throws {
+        let install = try install()
+        install.store.data = fixture(timer: false)
+        install.switches.move(timer, to: .alwaysHidden)
+        install.store.problem = problem == .writeFailed ? nil : problem
+        install.store.ignoresWrites = problem == .writeFailed
+        if byImport { try install.importFile(lists()) } else { install.switches.move(timer, to: .visible) }
+        #expect(install.switches.problem == problem)
+        #expect(install.switches.isWaitingToShow(timer))
+        install.store.problem = nil
+        install.store.ignoresWrites = false
+        install.switches.retry()
+        #expect(install.switches.problem == nil && !install.switches.isWaitingToShow(timer))
+        try install.expectStored(caffeine: true, timer: true)
+    }
+
+    @Test
+    func `a failed request of an import to show an app leaves its original switch off at quit`() throws {
+        let install = try install()
+        install.store.data = fixture(timer: false)
+        install.switches.move(timer, to: .alwaysHidden)
+        install.store.ignoresWrites = true
+        try install.importFile(lists())
+        install.store.ignoresWrites = false
+        #expect(install.switches.restore())
+        try install.expectStored(caffeine: true, timer: false)
     }
 
     @Test
