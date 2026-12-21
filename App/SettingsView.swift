@@ -54,6 +54,12 @@ struct SettingsView: View {
                 }
             }
             .disabled(preferences.barStyle != .horizontal)
+            SettingRow(
+                "Text Input entry",
+                "Adds the input sources and Emoji & Symbols to the hidden bar.",
+            ) {
+                Toggle("Text Input entry", isOn: $preferences.showsTextInput).toggleStyle(.switch)
+            }
             SettingRow("Hidden bar shortcut", """
             Opens and closes the hidden bar from every app, and other apps don't get this shortcut while \
             \(MenuManApp.name) runs.

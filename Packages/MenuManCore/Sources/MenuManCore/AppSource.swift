@@ -119,7 +119,7 @@ public final class WorkspaceApps: AppSource {
         return hit == icon
     }
 
-    fileprivate nonisolated static func value(of attribute: String, in element: AXUIElement) -> CFTypeRef? {
+    nonisolated static func value(of attribute: String, in element: AXUIElement) -> CFTypeRef? {
         // Each element has its own timeout. The default is several seconds.
         AXUIElementSetMessagingTimeout(element, 1)
         var value: CFTypeRef?

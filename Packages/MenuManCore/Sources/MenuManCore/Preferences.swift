@@ -46,7 +46,13 @@ public final class Preferences {
         didSet { defaults.set(barClosing.dictionary, forKey: Keys.barClosing) }
     }
 
+    /// Whether the hidden bar has the Text Input entry.
+    public var showsTextInput: Bool {
+        didSet { defaults.set(showsTextInput, forKey: Keys.showsTextInput) }
+    }
+
     private enum Keys {
+        static let showsTextInput = "showsTextInput"
         static let barClosing = "hiddenBarClosing"
         static let icon = "iconStyle"
         static let barStyle = "hiddenBarStyle"
@@ -63,6 +69,7 @@ public final class Preferences {
         barStyle = defaults.string(forKey: Keys.barStyle).flatMap(HiddenBarStyle.init) ?? .vertical
         barSpacing = defaults.string(forKey: Keys.barSpacing).flatMap(HiddenBarSpacing.init) ?? .medium
         barClosing = HiddenBarClosing(dictionary: defaults.dictionary(forKey: Keys.barClosing))
+        showsTextInput = defaults.bool(forKey: Keys.showsTextInput)
         // An optional starts as nil, so the plain name would count as a change here, and save what it just read.
         _hiddenBarShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.hiddenBarShortcut))
         _showEverythingShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.showEverythingShortcut))

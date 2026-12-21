@@ -1,8 +1,29 @@
 import MenuManCore
 import SwiftUI
 
+enum HiddenBarEntry: Identifiable, Equatable {
+    case app(MenuBarApp)
+    /// Opens `TextInputMenu`.
+    case textInput
+
+    /// No bundle ID has a space.
+    var id: String {
+        switch self {
+        case let .app(app): app.id
+        case .textInput: "Text Input"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case let .app(app): app.name
+        case .textInput: "Text Input"
+        }
+    }
+}
+
 struct HiddenBarView: View, Equatable {
-    let entries: [MenuBarApp]
+    let entries: [HiddenBarEntry]
     let style: HiddenBarStyle
     let spacing: HiddenBarSpacing
     let message: String?
@@ -40,43 +61,47 @@ struct HiddenBarView: View, Equatable {
         switch style {
         case .vertical:
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(entries) { app in
-                    Button { bar.pick(app) } label: {
+                ForEach(entries) { entry in
+                    Button { bar.pick(entry) } label: {
                         HStack(spacing: 8) {
-                            icon(app).accessibilityHidden(true)
-                            Text(app.name).lineLimit(1)
+                            icon(entry).accessibilityHidden(true)
+                            Text(entry.name).lineLimit(1)
                         }
                         .padding(.horizontal, 4)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .background(highlight(app), in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityAddTraits(isChosen(app) ? .isSelected : [])
+                    .background(highlight(entry), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityAddTraits(isChosen(entry) ? .isSelected : [])
                 }
             }
         case .horizontal:
             HStack(spacing: spacing.points) {
-                ForEach(entries) { app in
-                    Button { bar.pick(app) } label: {
-                        icon(app).accessibilityLabel(app.name).help(app.name)
+                ForEach(entries) { entry in
+                    Button { bar.pick(entry) } label: {
+                        icon(entry).accessibilityLabel(entry.name).help(entry.name)
                     }
                     .buttonStyle(.plain)
-                    .background(highlight(app), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
-                    .accessibilityAddTraits(isChosen(app) ? .isSelected : [])
+                    .background(highlight(entry), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
+                    .accessibilityAddTraits(isChosen(entry) ? .isSelected : [])
                 }
             }
         }
     }
 
-    private func isChosen(_ app: MenuBarApp) -> Bool {
-        selection.map { entries.indices.contains($0) && entries[$0].id == app.id } ?? false
+    private func isChosen(_ entry: HiddenBarEntry) -> Bool {
+        selection.map { entries.indices.contains($0) && entries[$0].id == entry.id } ?? false
     }
 
-    private func highlight(_ app: MenuBarApp) -> AnyShapeStyle {
-        isChosen(app) ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)
+    private func highlight(_ entry: HiddenBarEntry) -> AnyShapeStyle {
+        isChosen(entry) ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)
     }
 
-    private func icon(_ app: MenuBarApp) -> some View {
-        Image(nsImage: app.icon).resizable().frame(width: 24, height: 24)
+    private func icon(_ entry: HiddenBarEntry) -> some View {
+        let image = switch entry {
+        case let .app(app): Image(nsImage: app.icon)
+        case .textInput: Image(systemName: "keyboard")
+        }
+        return image.resizable().scaledToFit().frame(width: 24, height: 24)
     }
 }

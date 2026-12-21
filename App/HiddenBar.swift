@@ -25,6 +25,8 @@ final class HiddenBar: NSObject {
     private var closing = HiddenBarClosing()
     private lazy var timer = HiddenBarTimer { [weak self] in self?.timerDelay } onEnd: { [weak self] in self?.close() }
     private var pointerIsInside = false
+    /// Only while it is open.
+    private var textInputMenu: NSMenu?
     /// The bar takes the keyboard only after the shortcut, and gives it up at a pick, so Escape reaches it this way.
     private lazy var escape = GlobalShortcut { [weak self] in self?.close() }
     private var ownMenuIsOpen = false
@@ -74,7 +76,9 @@ final class HiddenBar: NSObject {
             let states = Observations {
                 (
                     HiddenBarView(
-                        entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
+                        entries: apps.hidden.map(HiddenBarEntry.app)
+                            + (preferences.showsTextInput ? [.textInput] : []),
+                        style: preferences.barStyle, spacing: preferences.barSpacing,
                         message: apps.pickMessage, bar: self,
                     ),
                     preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
@@ -121,13 +125,14 @@ final class HiddenBar: NSObject {
     /// Nil while the time must not run. It must not end a pick before its menu opens, or while it asks for a click.
     /// A message that ends a pick starts the time in full.
     private var timerDelay: Duration? {
-        guard isVisible, !pointerIsInside, let apps, !apps.isPicking else { return nil }
+        guard isVisible, !pointerIsInside, textInputMenu == nil, let apps, !apps.isPicking else { return nil }
         return closing.delay
     }
 
     /// Escape closes the bar, except while a menu is open that gets Escape first: MenuMan's own, or the picked app's.
     private func updateEscape() {
-        let menuTakesEscape = ownMenuIsOpen || apps?.menuTakesEscape(barHasKeyboard: keys != nil) != false
+        let menuTakesEscape = ownMenuIsOpen || textInputMenu != nil
+            || apps?.menuTakesEscape(barHasKeyboard: keys != nil) != false
         escape.set(isVisible && !menuTakesEscape ? .escape : nil)
     }
 
@@ -164,24 +169,55 @@ final class HiddenBar: NSObject {
         if isVisible, !panel.isOnActiveSpace { close() }
     }
 
-    func pick(_ app: MenuBarApp) {
-        apps?.pick(app) { [weak self] in
-            // Release the panel's keyboard focus before a menu in another process takes it.
-            // Otherwise closing that menu can return the keyboard to the now hidden panel.
-            guard let self else { return }
-            // The picked app's menu can be open a quarter of a second before MenuMan hears of it.
-            updateEscape()
-            stopWatchingKeys()
-            guard panel.isKeyWindow else { return }
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
-        } onOpen: { [weak self] in
-            guard let self, closing.onPick else { return }
-            close()
+    func pick(_ entry: HiddenBarEntry) {
+        switch entry {
+        case let .app(app):
+            apps?.pick(app) { [weak self] in
+                guard let self else { return }
+                // The picked app's menu can be open a quarter of a second before MenuMan hears of it.
+                updateEscape()
+                handOverKeyboard()
+            } onOpen: { [weak self] in
+                guard let self, closing.onPick else { return }
+                close()
+            }
+        case .textInput: openTextInputMenu()
         }
     }
 
+    /// Releases the panel's keyboard focus before a menu takes it.
+    /// Otherwise closing that menu can return the keyboard to the now hidden panel.
+    private func handOverKeyboard() {
+        stopWatchingKeys()
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+    }
+
+    private func openTextInputMenu() {
+        // The app in front has the keyboard again when the menu closes, so the emoji go to it.
+        handOverKeyboard()
+        let menu = TextInputMenu.make(emojiTarget: EmojiPicker.target) { [weak self] in
+            guard let self, closing.onPick else { return }
+            close()
+        }
+        textInputMenu = menu
+        // Escape closes the menu first, and the time waits for it.
+        updateEscape()
+        timer.update()
+        // The entry is the last one: the lowest of the list, and the rightmost of the row.
+        let view = panel.contentView
+        let isRow = content?.rootView.style == .horizontal
+        let left = isRow ? (view?.bounds.maxX ?? 0) - menu.size.width : 0
+        // Without a view, Accessibility doesn't list the menu. This returns when the menu has closed.
+        menu.popUp(positioning: nil, at: NSPoint(x: left, y: 0), in: view)
+        textInputMenu = nil
+        updateEscape()
+        timer.restart()
+    }
+
     @objc func close() {
+        textInputMenu?.cancelTracking()
         apps?.barClosed()
         apps = nil
         updates?.cancel()
