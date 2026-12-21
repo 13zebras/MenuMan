@@ -131,6 +131,24 @@ extension SettingsFileTests {
         try install.expectStored(caffeine: false, timer: true)
     }
 
+    @Test
+    func `a switch-on wins over a deferred rule when the same read ends a pick`() throws {
+        let install = try install(), switches = install.switches
+        hideWithFrontRule(switches)
+        switches.move(timer, to: .hidden)
+        #expect(switches.showForPick(timer))
+        switches.updateRules(front)
+        try install.expectStored(caffeine: false, timer: true)
+
+        install.store.data = fixture(timer: false)
+        install.store.reportChange()
+        #expect(switches.picked == nil)
+        #expect(switches.group(of: caffeine) == .visible)
+        #expect(switches.showRules[caffeine] == nil)
+        switches.updateRules(running)
+        try install.expectStored(caffeine: true, timer: false)
+    }
+
     @Test(arguments: [true, false])
     func `unreported outside changes win at either end of a rule`(starting: Bool) throws {
         let install = try install(), switches = install.switches

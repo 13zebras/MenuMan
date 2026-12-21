@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ShowRulesButton: View {
     let app: MenuBarApp
+    let apps: MenuBarApps
     let switches: MenuBarSwitches
     @State private var editing = false
     @State private var error: String?
@@ -94,7 +95,8 @@ struct ShowRulesButton: View {
     }
 
     private func name(_ id: String) -> String {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        let running = apps.running.first { $0.bundleID == id }
+        guard let url = running?.url ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
         else { return "\(id) (not installed)" }
         return url.deletingPathExtension().lastPathComponent
     }
@@ -105,7 +107,9 @@ struct ShowRulesButton: View {
         panel.directoryURL = URL.applicationDirectory
         panel.allowedContentTypes = [.applicationBundle]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let id = Bundle(url: url)?.bundleIdentifier, id.lowercased() != app.id.lowercased() else {
+        guard let id = Bundle(url: url)?.bundleIdentifier, ShowRules.isValidCompanionID(id),
+              id.lowercased() != app.id.lowercased()
+        else {
             error = "Choose a different app with a bundle ID."
             return
         }

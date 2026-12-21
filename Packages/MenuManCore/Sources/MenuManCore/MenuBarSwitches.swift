@@ -266,13 +266,13 @@ extension MenuBarSwitches {
         if updateProblem == nil || updateProblem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed { return }
         update { apps in
+            // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
+            hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
             if let picked, apps.isAllowed[picked] != true {
                 // Respect an outside switch-off, even when we quit.
                 if apps.isAllowed[picked] == false { toTurnOn.remove(picked) }
                 clearPick()
             }
-            // An app without an earlier record is new, not turned on by someone.
-            hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
             applyVisibility(in: &apps)
         }
     }

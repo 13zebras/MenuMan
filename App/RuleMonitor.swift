@@ -22,6 +22,7 @@ final class RuleMonitor {
     }
 
     func start() {
+        stop()
         front = NSWorkspace.shared.observe(\.frontmostApplication) { [weak self] _, _ in
             Task { @MainActor in self?.frontChanged() }
         }
@@ -51,7 +52,9 @@ final class RuleMonitor {
         observation = nil
         front = nil
         frontChange?.cancel()
+        frontChange = nil
         expiry?.cancel()
+        expiry = nil
         if let power { CFRunLoopSourceInvalidate(power) }
         power = nil
         for task in menus.values { task.cancel() }
@@ -66,7 +69,7 @@ final class RuleMonitor {
         frontChange?.cancel()
         frontChange = Task {
             // Ignore apps the user passes through while switching. A menu bar change takes about 0.6 s to settle.
-            guard await (try? Task.sleep(for: .milliseconds(700))) != nil else { return }
+            guard await (try? Task.sleep(for: .milliseconds(700))) != nil, !Task.isCancelled else { return }
             conditions.frontmost = id
             evaluate()
         }
@@ -106,19 +109,25 @@ final class RuleMonitor {
             open[pid] = nil
         }
         for app in watched where menus[app.processID] == nil {
-            menus[app.processID] = Task {
-                for await event in WorkspaceApps.menuEvents(in: app.processID) {
-                    guard !Task.isCancelled else { return }
-                    switch event {
-                    case .opened: open[app.processID] = app.bundleID
-                    case .closed: open[app.processID] = nil
-                    default: continue
-                    }
-                    evaluate()
-                }
-            }
+            menus[app.processID] = Task { await watchMenus(in: app) }
         }
         evaluate(resuming: resuming)
+    }
+
+    private func watchMenus(in app: RunningApp) async {
+        // A newly launched app may refuse Accessibility notifications until it finishes starting up.
+        for delay in [0, 250, 750, 1500] {
+            guard await (try? Task.sleep(for: .milliseconds(delay))) != nil, !Task.isCancelled else { return }
+            for await event in WorkspaceApps.menuEvents(in: app.processID) {
+                guard !Task.isCancelled else { return }
+                switch event {
+                case .opened: open[app.processID] = app.bundleID
+                case .closed: open[app.processID] = nil
+                default: continue
+                }
+                evaluate()
+            }
+        }
     }
 
     private func evaluate(resuming: Bool = false) {
@@ -128,7 +137,8 @@ final class RuleMonitor {
         expiry?.cancel()
         if let end = conditions.nextExpiry(for: switches.showRules, now: now) {
             expiry = Task {
-                guard await (try? Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))) != nil else { return }
+                let delay = max(0, end.timeIntervalSinceNow)
+                guard await (try? Task.sleep(for: .seconds(delay))) != nil, !Task.isCancelled else { return }
                 evaluate()
             }
         }
