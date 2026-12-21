@@ -289,6 +289,29 @@ final class SettingsTests {
 }
 
 extension SettingsTests {
+    @Test(arguments: MenuBarSwitches.Group.allCases)
+    func `a failed request to show an app leaves its original switch off at quit`(group: MenuBarSwitches.Group) throws {
+        let store = FakeStore(fixture(caffeine: false))
+        let switches = MenuBarSwitches(store: store, defaults: defaults)
+        switches.applyLists()
+        if group != .visible { switches.move(caffeine, to: group) }
+        store.ignoresWrites = true
+        switches.move(caffeine, to: .visible)
+        #expect(switches.isWaitingToShow(caffeine))
+        if group == .visible {
+            store.problem = .noAccess
+        } else {
+            store.ignoresWrites = false
+            switches.move(caffeine, to: group)
+            #expect(!switches.isWaitingToShow(caffeine))
+            switches.setShowingEverything(true)
+            #expect(switches.isAllowed[caffeine] == true)
+            switches.setShowingEverything(false)
+        }
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture(caffeine: false)))
+    }
+
     @Test(arguments: [true, false], [true, false])
     func `a failed toggle retries once before rolling back`(show: Bool, lasting: Bool) throws {
         let store = FakeStore(fixture(timer: false))
