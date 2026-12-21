@@ -17,8 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var permissions = Permissions(switches: switches, apps: apps)
     let preferences = Preferences(defaults: .standard)
     let loginItem = LoginItem(service: SMAppService.mainApp, defaults: .standard)
+    private(set) lazy var hiddenBarShortcut = GlobalShortcut { [weak self] in self?.openHiddenBar() }
     private var menuBarItem: MenuBarItem?
     let hiddenBar = HiddenBar()
+    private var emptyMenuBarClicks: EmptyMenuBarClicks?
     private var setupWindow: NSWindow?
     private var setupChecks: Task<Void, Never>?
     private var terminationSignal: any DispatchSourceSignal?
@@ -45,6 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
         )
         showMenuBarItem()
+        emptyMenuBarClicks = EmptyMenuBarClicks(
+            barIsOpen: { [hiddenBar] in hiddenBar.isVisible },
+            onClick: { [weak self] screen, place, click in
+                self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
+            },
+        )
+        hiddenBarShortcut.set(preferences.hiddenBarShortcut)
         switches.applyLists()
         apps.refresh()
         openSetupForMissingPermissions()
@@ -72,7 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func openHiddenBar(_ event: NSEvent) {
+    /// - Parameter event: The click on MenuMan's icon. The shortcut has none.
+    func openHiddenBar(_ event: NSEvent? = nil) {
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) else { return }
         // A copy of the status item on another display needn't share its window's coordinates.
@@ -81,6 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleHiddenBar(on: screen, centeredAt: anchor, click: event)
     }
 
+    /// - Parameter click: The click that asks for the bar. Without one, it was the shortcut, and the bar gets the
+    ///   keyboard.
     func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat, click: NSEvent? = nil) {
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
@@ -88,7 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hiddenBar.isVisible {
             hiddenBar.close()
         } else {
-            hiddenBar.show(on: screen, centeredAt: anchorX, apps: apps, preferences: preferences)
+            hiddenBar.show(
+                on: screen, centeredAt: anchorX, apps: apps, preferences: preferences, keyboard: click == nil,
+            )
         }
     }
 

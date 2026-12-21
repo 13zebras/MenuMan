@@ -7,6 +7,8 @@ struct HiddenBarView: View, Equatable {
     let spacing: HiddenBarSpacing
     let message: String?
     let bar: HiddenBar
+    /// The entry that the keyboard has chosen.
+    var selection: Int?
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -17,7 +19,17 @@ struct HiddenBarView: View, Equatable {
                 let axis: Axis.Set = style == .vertical ? .vertical : .horizontal
                 ViewThatFits(in: axis) {
                     items
-                    ScrollView(axis) { items }
+                    ScrollViewReader { proxy in
+                        ScrollView(axis) { items }
+                            // The highlight of an icon is larger than the icon, and would be cut off.
+                            .scrollClipDisabled()
+                            // A long bar shows only a part, and the keyboard can choose an entry outside it.
+                            .onChange(of: selection, initial: true) {
+                                if let selection, entries.indices.contains(selection) {
+                                    proxy.scrollTo(entries[selection].id)
+                                }
+                            }
+                    }
                 }
             }
         }
@@ -38,6 +50,8 @@ struct HiddenBarView: View, Equatable {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .background(highlight(app), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityAddTraits(isChosen(app) ? .isSelected : [])
                 }
             }
         case .horizontal:
@@ -47,9 +61,19 @@ struct HiddenBarView: View, Equatable {
                         icon(app).accessibilityLabel(app.name).help(app.name)
                     }
                     .buttonStyle(.plain)
+                    .background(highlight(app), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
+                    .accessibilityAddTraits(isChosen(app) ? .isSelected : [])
                 }
             }
         }
+    }
+
+    private func isChosen(_ app: MenuBarApp) -> Bool {
+        selection.map { entries.indices.contains($0) && entries[$0].id == app.id } ?? false
+    }
+
+    private func highlight(_ app: MenuBarApp) -> AnyShapeStyle {
+        isChosen(app) ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)
     }
 
     private func icon(_ app: MenuBarApp) -> some View {

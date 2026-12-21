@@ -1,10 +1,16 @@
 import AppKit
+import Carbon.HIToolbox
 import MenuManCore
 import Observation
 import SwiftUI
 
 final class HiddenBar: NSObject {
-    private let panel = NSPanel(
+    /// A borderless panel refuses the keyboard, which the bar needs after the shortcut.
+    private final class Panel: NSPanel {
+        override var canBecomeKey: Bool { true }
+    }
+
+    private let panel = Panel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true,
     )
     private var updates: Task<Void, Never>?
@@ -12,6 +18,7 @@ final class HiddenBar: NSObject {
     private var localClicks: Any?
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
+    private var keys: Any?
     private var dismissalClick: Int64?
 
     var isVisible: Bool { updates != nil }
@@ -36,9 +43,14 @@ final class HiddenBar: NSObject {
         panel.contentView = background
     }
 
-    func show(on screen: NSScreen, centeredAt anchorX: CGFloat, apps: MenuBarApps, preferences: Preferences) {
+    /// - Parameter keyboard: True after the shortcut. The arrow keys, Return, and Escape then work in the bar.
+    func show(
+        on screen: NSScreen, centeredAt anchorX: CGFloat, apps: MenuBarApps, preferences: Preferences,
+        keyboard: Bool,
+    ) {
         let placement = HiddenBarPlacement(
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
+            hasMenuBar: screen.hasMenuBar,
         )
         self.apps = apps
         dismissalClick = nil
@@ -47,13 +59,18 @@ final class HiddenBar: NSObject {
                 HiddenBarView(entries: apps.hidden, style: preferences.barStyle, spacing: preferences.barSpacing,
                               message: apps.pickMessage, bar: self)
             }
-            for await view in views {
+            for await var view in views {
                 guard !Task.isCancelled else { return }
+                // After the shortcut, the first entry is chosen, so that Return opens it at once.
+                view.selection = keyboard ? HiddenBarSelection.index(
+                    after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
+                ) : nil
                 guard content?.rootView != view else { continue }
                 display(view, placement: placement, centeredAt: anchorX)
             }
         }
         watchClicks()
+        if keyboard { watchKeys() }
     }
 
     private func display(_ view: HiddenBarView, placement: HiddenBarPlacement, centeredAt anchorX: CGFloat) {
@@ -67,10 +84,20 @@ final class HiddenBar: NSObject {
         panel.contentView?.addSubview(controller.view)
         content = controller
         panel.orderFrontRegardless()
+        // The app in front stays in front. Only the keys come to the bar.
+        if keys != nil { panel.makeKey() }
     }
 
     func pick(_ app: MenuBarApp) {
-        apps?.pick(app) { [weak self] in self?.close() }
+        apps?.pick(app) { [weak self] in
+            // Release the panel's keyboard focus before a menu in another process takes it.
+            // Otherwise closing that menu can return the keyboard to the now hidden panel.
+            guard let self, panel.isKeyWindow else { return }
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        } onOpen: { [weak self] in
+            self?.close()
+        }
     }
 
     @objc func close() {
@@ -80,8 +107,10 @@ final class HiddenBar: NSObject {
         updates = nil
         if let localClicks { NSEvent.removeMonitor(localClicks) }
         if let otherClicks { NSEvent.removeMonitor(otherClicks) }
+        if let keys { NSEvent.removeMonitor(keys) }
         localClicks = nil
         otherClicks = nil
+        keys = nil
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil
@@ -99,9 +128,11 @@ final class HiddenBar: NSObject {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
             guard let self, event.window !== panel else { return }
-            if event.type == .leftMouseDown {
-                dismissalClick = event.cgEvent?.getIntegerValueField(.mouseEventNumber)
-            }
+            // Only such a click can ask for the bar again. A number that is kept for any other click could match a
+            // later click on MenuMan's icon, since made-up clicks all have the number 0.
+            let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+                && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
+            dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
             close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in
@@ -109,5 +140,28 @@ final class HiddenBar: NSObject {
             return event
         }
         otherClicks = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: outsideClick)
+    }
+
+    private func watchKeys() {
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.pressed(Int(event.keyCode))
+            // While the bar has the keyboard, no key may reach MenuMan's own commands, such as Quit.
+            return nil
+        }
+    }
+
+    private func pressed(_ key: Int) {
+        guard let view = content?.rootView else { return }
+        switch key {
+        case kVK_UpArrow, kVK_LeftArrow, kVK_DownArrow, kVK_RightArrow:
+            let step = key == kVK_UpArrow || key == kVK_LeftArrow ? -1 : 1
+            content?.rootView.selection = HiddenBarSelection.index(
+                after: view.selection, step: step, count: view.entries.count,
+            )
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            if let index = view.selection, view.entries.indices.contains(index) { pick(view.entries[index]) }
+        case kVK_Escape: close()
+        default: break
+        }
     }
 }

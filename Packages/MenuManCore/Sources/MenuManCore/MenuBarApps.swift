@@ -76,7 +76,9 @@ public final class MenuBarApps {
         apps(in: switches.hidden, runningURLs: runningURLs)
     }
 
-    public func pick(_ app: MenuBarApp, onOpen: @escaping @MainActor () -> Void) {
+    public func pick(
+        _ app: MenuBarApp, beforeOpen: @escaping @MainActor () -> Void = {}, onOpen: @escaping @MainActor () -> Void,
+    ) {
         cancelPick()
         let processes = running.filter { $0.bundleID == app.id }.map(\.processID)
         guard !processes.isEmpty else {
@@ -100,6 +102,7 @@ public final class MenuBarApps {
         picking = Task {
             // Allow the menu bar animation to finish before hit testing the item.
             guard await (try? sleepForPick(.milliseconds(700))) != nil, !Task.isCancelled else { return }
+            beforeOpen()
             // Bound the whole attempt, including a hung process during discovery or observer setup.
             pickTimeout = Task {
                 guard await (try? sleepForPick(.seconds(4))) != nil, !Task.isCancelled else { return }

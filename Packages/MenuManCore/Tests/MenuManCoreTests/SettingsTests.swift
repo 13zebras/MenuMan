@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 @testable import MenuManCore
 import ServiceManagement
 import Testing
@@ -75,6 +75,28 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).icon == .ellipsis)
         defaults.set("removed style", forKey: "iconStyle")
         #expect(Preferences(defaults: defaults).icon == .chevron)
+    }
+
+    @Test
+    func `the hidden bar's shortcut survives a relaunch, and can be removed`() {
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
+        let shortcut = Shortcut(keyCode: 11, modifiers: [.control, .option], characters: "b")
+        Preferences(defaults: defaults).hiddenBarShortcut = shortcut
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == shortcut)
+        Preferences(defaults: defaults).hiddenBarShortcut = nil
+        #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
+    }
+
+    /// A value from a launch argument, as the UI tests give, would otherwise become a saved setting.
+    @Test
+    func `reading the settings saves nothing`() throws {
+        final class WriteCounter: UserDefaults {
+            var writes = 0
+            override func set(_: Any?, forKey _: String) { writes += 1 }
+        }
+        let counter = try #require(WriteCounter(suiteName: folder.appending(path: "counter").path))
+        _ = Preferences(defaults: counter)
+        #expect(counter.writes == 0)
     }
 
     @Test

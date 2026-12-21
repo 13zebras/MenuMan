@@ -33,10 +33,16 @@ public final class Preferences {
         didSet { defaults.set(barSpacing.rawValue, forKey: Keys.barSpacing) }
     }
 
+    /// Opens and closes the hidden bar from every app. Nil until the user chooses one.
+    public var hiddenBarShortcut: Shortcut? {
+        didSet { defaults.set(hiddenBarShortcut?.dictionary, forKey: Keys.hiddenBarShortcut) }
+    }
+
     private enum Keys {
         static let icon = "iconStyle"
         static let barStyle = "hiddenBarStyle"
         static let barSpacing = "hiddenBarSpacing"
+        static let hiddenBarShortcut = "hiddenBarShortcut"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -46,5 +52,7 @@ public final class Preferences {
         icon = defaults.string(forKey: Keys.icon).flatMap(MenuBarIcon.init) ?? .chevron
         barStyle = defaults.string(forKey: Keys.barStyle).flatMap(HiddenBarStyle.init) ?? .vertical
         barSpacing = defaults.string(forKey: Keys.barSpacing).flatMap(HiddenBarSpacing.init) ?? .medium
+        // An optional starts as nil, so the plain name would count as a change here, and save what it just read.
+        _hiddenBarShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.hiddenBarShortcut))
     }
 }

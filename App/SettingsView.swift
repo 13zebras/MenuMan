@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     let loginItem: LoginItem
+    let hiddenBarShortcut: GlobalShortcut
 
     var body: some View {
         Form {
@@ -32,6 +33,22 @@ struct SettingsView: View {
                 Text("Sets the space between icons in the horizontal row.")
             }
             .disabled(preferences.barStyle != .horizontal)
+            LabeledContent {
+                // A shortcut that can't be used isn't saved, so the one that works stays.
+                ShortcutRecorder(shortcut: Binding(
+                    get: { preferences.hiddenBarShortcut },
+                    set: { if hiddenBarShortcut.set($0) { preferences.hiddenBarShortcut = $0 } },
+                ))
+            } label: {
+                Text("Hidden bar shortcut")
+                Text("Opens and closes the hidden bar from every app.")
+            }
+            if let refused = hiddenBarShortcut.refused {
+                Label(
+                    "\(refused.description) can't be used. Another app or another shortcut uses it.",
+                    systemImage: "exclamationmark.triangle.fill",
+                )
+            }
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
                 Text("Start at login")
                 Text("Opens \(MenuManApp.name) when you log in to your Mac.")

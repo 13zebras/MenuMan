@@ -1,0 +1,73 @@
+import XCTest
+
+/// Only a real menu bar shows where a click lands, and which app gets the keys.
+final class HiddenBarOpeningTests: XCTestCase {
+    /// Control-Option-B.
+    private let shortcut = "<dict><key>keyCode</key><integer>11</integer><key>modifiers</key><integer>786432</integer>"
+        + "<key>key</key><string>B</string></dict>"
+
+    @MainActor
+    func testTheIconAnEmptyClickAndTheShortcutOpenAndCloseTheBar() {
+        let app = XCUIApplication()
+        // No app is hidden, so the bar shows one line of text.
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-hiddenBarShortcut", shortcut]
+        app.launch()
+        defer { app.terminate() }
+        let icon = app.statusItems["DEV MenuMan"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
+        let bar = app.staticTexts["No hidden apps"]
+
+        icon.click()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "A click on the icon opens the bar")
+        icon.click()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The next one closes it")
+        XCTAssertFalse(bar.waitForExistence(timeout: 2), "And leaves it closed")
+
+        // The icons of macOS and of the test itself are left of MenuMan's. 200 points clear them.
+        let corner = icon.coordinate(withNormalizedOffset: .zero)
+        let empty = corner.withOffset(CGVector(dx: -200, dy: 5))
+        empty.click()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "A click on the empty part opens the bar")
+        empty.click()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The next one closes it")
+        XCTAssertFalse(bar.waitForExistence(timeout: 2), "And leaves it closed")
+
+        corner.withOffset(CGVector(dx: 20 - icon.frame.minX, dy: 5)).click()
+        XCTAssertFalse(bar.waitForExistence(timeout: 2), "A click on the Apple menu opens no bar")
+        app.typeKey(.escape, modifierFlags: [])
+
+        // MenuMan is never the app in front here.
+        app.typeKey("b", modifierFlags: [.control, .option])
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "The shortcut opens the bar")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The bar has the keyboard, so Escape closes it")
+        app.typeKey("b", modifierFlags: [.control, .option])
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        app.typeKey("b", modifierFlags: [.control, .option])
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The shortcut closes the bar too")
+    }
+
+    @MainActor
+    func testReturnPicksTheHighlightedEntryAndKeepsTheKeyboardAfterAnError() throws {
+        let ids = ["com.apple.calculator", "com.apple.TextEdit"]
+        try XCTSkipUnless(ids.allSatisfy { XCUIApplication(bundleIdentifier: $0).state == .notRunning })
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\(ids.joined(separator: ",")))",
+            "-hiddenBarShortcut", shortcut,
+        ]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
+
+        app.typeKey("b", modifierFlags: [.control, .option])
+        let entry = app.buttons["TextEdit"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(entry.isSelected)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["TextEdit isn’t running."].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
+    }
+}
