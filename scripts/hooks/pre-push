@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Also finds what came in without the commit hooks, such as with a merge or `--no-verify`.
+exec "$(git rev-parse --show-toplevel)/scripts/check-private.sh" push

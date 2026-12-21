@@ -28,6 +28,7 @@ DERIVED_DATA=build/DerivedData.noindex
 DEV_APP="DEV MenuMan.app"
 # Private values, not in git: DEVELOPMENT_TEAM (Apple team ID), NOTARY_PROFILE (Keychain profile for notarytool),
 # VM_1 and VM_2 (user@address), and VM_KEY (SSH key for the VMs). Only signing, notarizing, and the VMs need them.
+# PRIVATE_WORDS is for check-private.sh.
 [[ ! -r scripts/local.sh ]] || source scripts/local.sh
 export DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-} # for project.yml
 

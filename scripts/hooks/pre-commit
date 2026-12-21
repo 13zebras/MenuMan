@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
+"$root/scripts/check-private.sh" staged
 # Git skips pre-merge-commit for a merge that ends in `git commit`, after a conflict or a failed check.
 if [[ $(git branch --show-current) == main ]] && git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     exec "$root/scripts/dev.sh" check
