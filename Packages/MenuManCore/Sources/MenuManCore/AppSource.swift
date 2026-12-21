@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 
 public struct RunningApp: Sendable {
     public let bundleID: String
@@ -14,7 +15,8 @@ public struct RunningApp: Sendable {
 }
 
 public enum IconEvent: Sendable {
-    case pressing(pid_t)
+    /// The icon is found. The press is sent only after `allow` is called, so that nothing can cancel the pick between.
+    case pressing(pid_t, allow: @MainActor () -> Void = {})
     case accepted
     case opened
     case closed
@@ -169,13 +171,24 @@ private final class IconObserver {
             CFRunLoopRemoveSource(loop, source, .defaultMode)
             withExtendedLifetime((observer, self)) {}
         }
+        let answer = DispatchSemaphore(value: 0)
+        let allowed = OSAllocatedUnfairLock(initialState: false)
         events.onTermination = { reason in
+            // A pick that ends doesn't leave this thread waiting for its answer.
+            answer.signal()
             guard case .cancelled = reason else { return }
             CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
             CFRunLoopWakeUp(loop)
         }
         previousWindows = WorkspaceApps.value(of: kAXWindowsAttribute, in: app) as? [AXUIElement]
-        guard case .enqueued = events.yield(.pressing(pid)) else { return }
+        let asked = events.yield(.pressing(pid) {
+            allowed.withLock { $0 = true }
+            answer.signal()
+        })
+        guard case .enqueued = asked else { return }
+        // The main actor never waits for this thread, so the wait can't deadlock. It ends with the pick at the latest.
+        answer.wait()
+        guard allowed.withLock({ $0 }) else { return }
         AXUIElementSetMessagingTimeout(icon, 0.25)
         var result = AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
         if result == .actionUnsupported {

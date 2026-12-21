@@ -64,8 +64,6 @@ final class HiddenBar: NSObject {
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
             hasMenuBar: screen.hasMenuBar,
         )
-        // A menu whose closing MenuMan never hears of would keep its pick, and with it Escape and the time, for good.
-        apps.cancelPick()
         self.apps = apps
         dismissalClick = nil
         closing = preferences.barClosing
@@ -117,9 +115,10 @@ final class HiddenBar: NSObject {
         if keys != nil { panel.makeKey() }
     }
 
-    /// Nil while the time must not run. It must not end a pick before its menu opens, or take its message away.
+    /// Nil while the time must not run. It must not end a pick before its menu opens, or while it asks for a click.
+    /// A message that ends a pick starts the time in full.
     private var timerDelay: Duration? {
-        guard isVisible, !pointerIsInside, let apps, !apps.isPicking, apps.pickMessage == nil else { return nil }
+        guard isVisible, !pointerIsInside, let apps, !apps.isPicking else { return nil }
         return closing.delay
     }
 
