@@ -68,6 +68,8 @@ extension MenuBarAppsTests {
         apps.pick(apps.hidden[0]) {
             order.append("kept")
             #expect(apps.pickedMenuMayBeOpen)
+            #expect(apps.menuTakesEscape(barHasKeyboard: true))
+            #expect(apps.menuTakesEscape(barHasKeyboard: false), "The press gets Escape as the panel gives up the keys")
             apps.barClosed()
             #expect(switches.picked == caffeine)
             #expect(switches.isAllowed[caffeine] == true)
@@ -102,8 +104,8 @@ extension MenuBarAppsTests {
         for _ in 1 ... 2 {
             apps.barClosed()
             #expect(!apps.isPicking, "The time of a later bar runs")
-            #expect(!apps.menuTakesEscape(barHasKeyboard: false), "Escape closes a bar that a click opened")
             #expect(apps.menuTakesEscape(barHasKeyboard: true), "The shortcut can open the bar beside the menu")
+            #expect(!apps.menuTakesEscape(barHasKeyboard: false), "The bar gets Escape when it loses the keyboard")
             #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
         }
 
