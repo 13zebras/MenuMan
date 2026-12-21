@@ -25,6 +25,7 @@ private let damaged = [
     changed("\"launchSeconds\": 12", to: "\"launchSeconds\": 61"),
     changed("\"battery\"", to: "\"solar\""),
     changed("\"companion\": \"\(timer)\"", to: "\"companion\": \"\""),
+    changed("\"companion\": \"\(timer)\"", to: "\"companion\": \"com.example. timer\""),
     changed("\"companion\": \"\(timer)\"", to: "\"companion\": \"\(caffeine)\""),
     changed("\"showRules\": {", to: "\"showRules\": {\"\(missing)\": {},"),
     "", "not a settings file", "[]", "{}", String(valid.dropLast(60)),

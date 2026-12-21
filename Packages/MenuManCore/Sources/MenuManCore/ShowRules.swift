@@ -13,6 +13,10 @@ public struct ShowRules: Codable, Equatable, Sendable {
 
     public init() {}
 
+    public static func isValidCompanionID(_ id: String) -> Bool {
+        !id.isEmpty && !id.contains(where: \.isWhitespace)
+    }
+
     public init(from decoder: any Decoder) throws {
         let file = try decoder.container(keyedBy: CodingKeys.self)
         frontmost = try file.decodeIfPresent(Bool.self, forKey: .frontmost) ?? false
@@ -22,7 +26,7 @@ public struct ShowRules: Codable, Equatable, Sendable {
         if let launchSeconds, !Self.secondsRange.contains(launchSeconds) {
             throw SettingsFileError("“launchSeconds” must be from 1 to 60.")
         }
-        if let companion, companion.isEmpty || companion.contains(where: \.isWhitespace) {
+        if let companion, !Self.isValidCompanionID(companion) {
             throw SettingsFileError("“companion” must be an app’s bundle ID.")
         }
         guard self != Self() else { throw SettingsFileError("An app’s show rules can’t be empty.") }
