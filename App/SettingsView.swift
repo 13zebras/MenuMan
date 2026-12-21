@@ -16,6 +16,22 @@ struct SettingsView: View {
                 Text("Icon style")
                 Text("Sets the icon that \(MenuManApp.name) shows in the menu bar.")
             }
+            Picker(selection: $preferences.barStyle) {
+                Text("Vertical list").tag(HiddenBarStyle.vertical)
+                Text("Horizontal row").tag(HiddenBarStyle.horizontal)
+            } label: {
+                Text("Hidden bar style")
+                Text("Shows hidden apps in a list with names or a row of icons.")
+            }
+            Picker(selection: $preferences.barSpacing) {
+                Text("Small").tag(HiddenBarSpacing.small)
+                Text("Medium").tag(HiddenBarSpacing.medium)
+                Text("Large").tag(HiddenBarSpacing.large)
+            } label: {
+                Text("Icon spacing")
+                Text("Sets the space between icons in the horizontal row.")
+            }
+            .disabled(preferences.barStyle != .horizontal)
             Toggle(isOn: Binding(get: { loginItem.isOn }, set: setStartAtLogin)) {
                 Text("Start at login")
                 Text("Opens \(MenuManApp.name) when you log in to your Mac.")
