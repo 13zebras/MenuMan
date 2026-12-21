@@ -13,6 +13,14 @@ struct HiddenBarPlacementTests {
         #expect(frame.maxY == 938)
     }
 
+    @Test(arguments: [32, 38, 56])
+    func `the list stays below the notch while the menu bar hides itself`(safeTop: CGFloat) {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: screen, safeTop: safeTop, hasMenuBar: true)
+        let frame = placement.frame(for: CGSize(width: 240, height: 2000), centeredAt: 756)
+        #expect(frame.maxY == screen.maxY - max(safeTop, 50) - 6)
+    }
+
     @Test(arguments: [CGPoint(x: 1512, y: 100), CGPoint(x: -1920, y: 0), CGPoint(x: 0, y: -1080)])
     func `both edges respect the external screen and a Dock on the left`(origin: CGPoint) {
         let screen = CGRect(origin: origin, size: CGSize(width: 1920, height: 1080))

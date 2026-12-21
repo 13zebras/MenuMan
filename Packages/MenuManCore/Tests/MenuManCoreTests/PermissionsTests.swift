@@ -54,6 +54,25 @@ final class PermissionsTests {
     }
 
     @Test
+    func `a pick sees Accessibility taken away before the next refresh, and asks for it`() async throws {
+        source.running = [RunningApp(
+            bundleID: caffeine,
+            processID: 1,
+            url: URL(filePath: "/Applications/Caffeine.app"),
+        )]
+        Permission.allCases.forEach(give)
+        await check()
+        switches.move(caffeine, to: .hidden)
+        let entry = try #require(apps.hidden.first)
+        source.hasAccessibility = false
+        apps.pick(entry) { Issue.record("Opened without Accessibility") }
+        #expect(apps.pickMessage == "Allow Accessibility access to open \(entry.name).")
+        #expect(permissions.missing == [.accessibility])
+        #expect(source.presses == 0)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    @Test
     func `on the first launch, both are missing`() async {
         #expect(permissions.missing == [.accessibility, .controlCenterFolder])
         await check()

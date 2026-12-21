@@ -4,13 +4,21 @@ A small menu bar manager for macOS 27 and later, written in Swift and SwiftUI.
 
 MenuMan hides menu bar icons per app, through the same "Allow in Menu Bar" switches as System Settings > Menu Bar. When MenuMan quits, every icon it hid comes back.
 
-It is early work, built for one person's own use. A bar below the menu bar for the hidden apps, and the Settings lists, are still to come.
+It is built for one person's own use.
 
 ## What it does
 
-- Puts each app with a menu bar icon in one of three lists: Visible, Hidden, or Always Hidden.
+- Puts each app with a menu bar icon in one of three lists in Settings: Visible, Hidden, or Always Hidden. Drag an app to move it.
 - Keeps Always Hidden apps off, even when something else turns them back on.
 - Marks new apps, so you can sort them.
+- Opens a hidden bar below the menu bar, with the Hidden apps in the order of their list. A click on MenuMan's icon or a keyboard shortcut opens it. The bar is a vertical list or a horizontal row.
+- Shows a picked app's icon in the menu bar, opens its menu, and hides the icon again when the menu closes.
+- Closes the hidden bar when an app is picked, on a click elsewhere, after a time, or only when you close it.
+- Adds a Text Input entry to the hidden bar, to change the input source.
+- Shows a hidden app by rule: while it is in front, for some seconds after launch, while the Mac runs on battery or on external power, or while another app is running.
+- Shows every hidden icon at once with Show Everything, from the menu or a keyboard shortcut.
+- Exports the settings to a file, and imports them.
+- Starts at login.
 - Never hides the recording and microphone indicators.
 - Never goes online, and never asks for Screen Recording.
 

@@ -52,11 +52,11 @@ final class MenuBarTests: XCTestCase {
         }
     }
 
-    /// MenuMan's icon has to be the first one on the left, where macOS puts a new one.
     @MainActor
-    func testKeyboardPressOpensTheMenu() {
+    func testKeyboardPressOpensTheMenu() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-startAtLoginWasSetUp", "YES"]
+        // With no app to hide, no icon moves while the test counts them.
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-alwaysHiddenApps", "()"]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
@@ -67,7 +67,20 @@ final class MenuBarTests: XCTestCase {
 
         let settings = icon.menuItems["Settings…"]
         icon.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 0, dy: 300)).hover()
+        // Control-F8 puts the keyboard on the leftmost icon, and each Right arrow moves it one icon on. No icon
+        // reports that it has the keyboard, so the test counts the ones left of MenuMan's. The menu bar's process
+        // lists them all, also the pill that macOS shows while an app uses Accessibility, and that one twice.
+        func icons(in element: any XCUIElementSnapshot) -> [CGRect] {
+            let isIcon = [.button, .menuBarItem, .statusItem].contains(element.elementType)
+            return (isIcon ? [element.frame] : []) + element.children.flatMap(icons)
+        }
+        let frames = try icons(in: XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").snapshot())
+        let own = icon.frame
+        let iconsOnTheLeft = Set(frames.filter { $0.minY < own.maxY && $0.midX < own.minX }.map(\.minX)).count
         app.typeKey(.F8, modifierFlags: [.control, .function])
+        for _ in 0 ..< iconsOnTheLeft {
+            app.typeKey(.rightArrow, modifierFlags: [])
+        }
         app.typeKey(.space, modifierFlags: [])
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(settings.isHittable)
