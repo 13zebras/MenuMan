@@ -2,7 +2,7 @@
 
 A small menu bar manager for macOS 27 and later, written in Swift and SwiftUI.
 
-MenuMan hides menu bar icons per app, through the same "Allow in Menu Bar" switches as System Settings > Menu Bar. When MenuMan quits, every icon it hid comes back.
+MenuMan hides menu bar icons per app, through the same "Allow in Menu Bar" switches as System Settings > Menu Bar. When MenuMan quits, it turns the icons it hid back on, and warns you if that fails.
 
 It is built for one person's own use.
 
