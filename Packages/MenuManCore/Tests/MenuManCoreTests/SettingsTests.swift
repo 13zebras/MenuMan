@@ -87,6 +87,16 @@ final class SettingsTests {
         #expect(Preferences(defaults: defaults).hiddenBarShortcut == nil)
     }
 
+    @Test
+    func `what closes the hidden bar survives a relaunch`() {
+        let settings = Preferences(defaults: defaults)
+        settings.barClosing.onPick = false
+        settings.barClosing.afterSeconds = true
+        settings.barClosing.seconds = 25
+        #expect(Preferences(defaults: defaults).barClosing == settings.barClosing)
+        #expect(Preferences(defaults: defaults).barClosing.delay == .seconds(25))
+    }
+
     /// A value from a launch argument, as the UI tests give, would otherwise become a saved setting.
     @Test
     func `reading the settings saves nothing`() throws {

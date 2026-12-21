@@ -15,15 +15,17 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             AppLists(apps: apps, switches: switches)
             Divider()
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: 16) {
                 hiddenBarSettings
+                Divider()
+                closingSettings
                 Divider()
                 generalSettings
             }
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
-        .frame(width: 1020, height: 540)
+        .frame(width: 1120, height: 590)
         // After a visit to System Settings, and each time this window opens.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             loginItem.refresh()
@@ -63,6 +65,41 @@ struct SettingsView: View {
                 )
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var closingSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Group {
+                SettingRow(
+                    "Close when an app is picked",
+                    "Closes the hidden bar when the menu of the app that you picked opens.",
+                ) {
+                    Toggle("Close when an app is picked", isOn: $preferences.barClosing.onPick)
+                }
+                SettingRow("Close on a click elsewhere", "Closes the hidden bar when you click outside it.") {
+                    Toggle("Close on a click elsewhere", isOn: $preferences.barClosing.onClickElsewhere)
+                }
+                SettingRow(
+                    "Close after a time",
+                    "Closes the hidden bar after the seconds below, unless the pointer is over it.",
+                ) {
+                    Toggle("Close after a time", isOn: $preferences.barClosing.afterSeconds)
+                }
+                SettingRow("Seconds: \(preferences.barClosing.seconds)", "Sets how long the hidden bar stays open.") {
+                    Stepper("Seconds", value: $preferences.barClosing.seconds, in: HiddenBarClosing.secondsRange)
+                }
+                .disabled(!preferences.barClosing.afterSeconds)
+            }
+            .disabled(preferences.barClosing.onlyByUser)
+            SettingRow(
+                "Close only when you close it",
+                "Keeps the hidden bar open until you press Escape, or repeat the action that opened it.",
+            ) {
+                Toggle("Close only when you close it", isOn: $preferences.barClosing.onlyByUser)
+            }
+        }
+        .toggleStyle(.switch)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

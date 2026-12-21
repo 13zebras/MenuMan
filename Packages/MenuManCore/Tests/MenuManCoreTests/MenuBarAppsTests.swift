@@ -96,6 +96,7 @@ final class MenuBarAppsTests {
         source.events.continuation.yield(.opened)
         var opened = false
         apps.pick(entry) {
+            #expect(apps.isPicking && apps.pickedMenuMayBeOpen)
             apps.barClosed()
             opened = true
             #expect(switches.isAllowed[caffeine] == true)
@@ -106,8 +107,11 @@ final class MenuBarAppsTests {
                 self.source.events.continuation.yield(.closed)
             }
         }
+        // The time of a bar that stays open waits for the pick, and Escape for its menu.
+        #expect(apps.isPicking && !apps.pickedMenuMayBeOpen)
         await apps.picking?.value
         #expect(opened)
+        #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
         #expect(apps.pickMessage == nil)
         #expect(switches.isAllowed[caffeine] == false)
     }
@@ -191,17 +195,6 @@ extension MenuBarAppsTests {
     }
 
     @Test
-    func `dropping a new app into Hidden clears the badge and hides the icon`() async throws {
-        let (apps, switches) = await launch()
-        source.installed[untracked] = "/Applications/New.app"
-        try store.changeOutside(tracked([caffeine, timer, untracked]))
-        #expect(apps.hasNewApps)
-        switches.dropInHidden(untracked, at: 0, in: apps.hidden)
-        #expect(!apps.hasNewApps)
-        #expect(switches.isAllowed[untracked] == false)
-    }
-
-    @Test
     func `lists the tracked apps by name, with their groups`() async {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()
@@ -261,8 +254,9 @@ extension MenuBarAppsTests {
         source.installed[untracked] = "/Applications/New.app"
         let (apps, switches) = await launch()
         try store.changeOutside(tracked([caffeine, timer, untracked]))
-        switches.move(untracked, to: .hidden)
+        switches.dropInHidden(untracked, at: 0, in: apps.hidden)
         #expect(!apps.hasNewApps)
+        #expect(switches.isAllowed[untracked] == false)
         try store.changeOutside(tracked([caffeine, timer, untracked]))
         #expect(switches.group(of: untracked) == .visible)
         #expect(!apps.hasNewApps)
