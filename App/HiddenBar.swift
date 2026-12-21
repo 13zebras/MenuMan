@@ -64,7 +64,7 @@ final class HiddenBar: NSObject {
             for await var view in views {
                 guard !Task.isCancelled else { return }
                 // After the shortcut, the first entry is chosen, so that Return opens it at once.
-                view.selection = keyboard ? HiddenBarSelection.index(
+                view.selection = keys != nil ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
                 ) : nil
                 guard content?.rootView != view else { continue }
@@ -94,7 +94,9 @@ final class HiddenBar: NSObject {
         apps?.pick(app) { [weak self] in
             // Release the panel's keyboard focus before a menu in another process takes it.
             // Otherwise closing that menu can return the keyboard to the now hidden panel.
-            guard let self, panel.isKeyWindow else { return }
+            guard let self else { return }
+            stopWatchingKeys()
+            guard panel.isKeyWindow else { return }
             panel.orderOut(nil)
             panel.orderFrontRegardless()
         } onOpen: { [weak self] in
@@ -109,10 +111,9 @@ final class HiddenBar: NSObject {
         updates = nil
         if let localClicks { NSEvent.removeMonitor(localClicks) }
         if let otherClicks { NSEvent.removeMonitor(otherClicks) }
-        if let keys { NSEvent.removeMonitor(keys) }
+        stopWatchingKeys()
         localClicks = nil
         otherClicks = nil
-        keys = nil
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil
@@ -156,6 +157,13 @@ final class HiddenBar: NSObject {
             // While the bar has the keyboard, no key may reach MenuMan's own commands, such as Quit.
             return nil
         }
+    }
+
+    private func stopWatchingKeys() {
+        guard let keys else { return }
+        NSEvent.removeMonitor(keys)
+        self.keys = nil
+        content?.rootView.selection = nil
     }
 
     private func pressed(_ key: Int) {

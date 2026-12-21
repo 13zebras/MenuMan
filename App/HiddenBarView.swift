@@ -21,8 +21,8 @@ struct HiddenBarView: View, Equatable {
                     items
                     ScrollViewReader { proxy in
                         ScrollView(axis) { items }
-                            // The highlight of an icon is larger than the icon, and would be cut off.
-                            .scrollClipDisabled()
+                            // Let the highlight extend past the icons, but keep list rows below the message.
+                            .scrollClipDisabled(style == .horizontal)
                             // A long bar shows only a part, and the keyboard can choose an entry outside it.
                             .onChange(of: selection, initial: true) {
                                 if let selection, entries.indices.contains(selection) {
