@@ -7,6 +7,8 @@ final class MenuBarItem: NSObject {
     private let menu: NSMenu
     private let onLeftClick: () -> Void
 
+    var window: NSWindow? { item.button?.window }
+
     /// - Parameter menu: Opens with a right click, a Control-click, the keyboard, or VoiceOver.
     init(menu: NSMenu, onLeftClick: @escaping () -> Void) {
         self.menu = menu

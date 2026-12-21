@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import os
 
-public struct MenuBarApp: Identifiable, Equatable {
+public struct MenuBarApp: Identifiable, Equatable, Sendable {
     /// The bundle ID.
     public let id: String
     public let name: String
@@ -55,8 +55,20 @@ public final class MenuBarApps {
     /// Sorted by name.
     public var all: [MenuBarApp] {
         let runningURLs = runningURLs
-        return bundleIDs(runningURLs).compactMap { bundleID -> MenuBarApp? in
-            guard let url = url(of: bundleID, runningURLs) else { return nil }
+        return apps(in: bundleIDs(runningURLs), runningURLs: runningURLs).sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    /// Installed apps in the order of the Hidden list, even when they aren't running.
+    public var hidden: [MenuBarApp] {
+        apps(in: switches.hidden, runningURLs: runningURLs)
+    }
+
+    private func apps(in bundleIDs: some Sequence<String>, runningURLs: [String: URL]) -> [MenuBarApp] {
+        bundleIDs.compactMap { bundleID in
+            guard bundleID != ownBundleID, let url = url(of: bundleID, runningURLs) else { return nil }
             let name = FileManager.default.displayName(atPath: url.path)
             return MenuBarApp(
                 id: bundleID,
@@ -67,10 +79,6 @@ public final class MenuBarApps {
                 isRunning: runningURLs[bundleID] != nil,
                 isNew: isNew(bundleID),
             )
-        }
-        .sorted {
-            let order = $0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
     }
 

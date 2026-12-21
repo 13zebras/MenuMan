@@ -72,6 +72,24 @@ final class MenuBarAppsTests {
     }
 
     @Test
+    func `the hidden bar keeps list order across launches and quits, excluding other groups and deleted apps`() async {
+        let (apps, switches) = await launch()
+        #expect(apps.hidden.isEmpty)
+        switches.move(caffeine, to: .hidden)
+        switches.move("com.example.deleted", to: .hidden)
+        switches.move(timer, to: .hidden)
+        #expect(apps.hidden.map(\.name) == ["Caffeine", "Alarm"])
+        source.running = [app(timer), app(caffeine)]
+        #expect(apps.hidden.map(\.id) == [caffeine, timer])
+        source.running = []
+        #expect(await launch().0.hidden.map(\.id) == [caffeine, timer])
+        switches.move(timer, to: .alwaysHidden)
+        #expect(apps.hidden.map(\.id) == [caffeine])
+        switches.move(caffeine, to: .visible)
+        #expect(apps.hidden.isEmpty)
+    }
+
+    @Test
     func `lists the tracked apps by name, with their groups`() async {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()

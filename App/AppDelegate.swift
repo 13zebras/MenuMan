@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let loginItem = LoginItem(service: SMAppService.mainApp, defaults: .standard)
     private(set) lazy var hiddenBarShortcut = GlobalShortcut { [weak self] in self?.openHiddenBar() }
     private var menuBarItem: MenuBarItem?
+    let hiddenBar = HiddenBar()
     private var emptyMenuBarClicks: EmptyMenuBarClicks?
     private var setupWindow: NSWindow?
     private var setupChecks: Task<Void, Never>?
@@ -40,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         NotificationCenter.default.addObserver(
             self, selector: #selector(checkPermissions), name: NSMenu.didBeginTrackingNotification, object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.close), name: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
         )
         showMenuBarItem()
         emptyMenuBarClicks = EmptyMenuBarClicks { [weak self] _, _ in self?.openHiddenBar() }
@@ -71,11 +76,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// For a left click on MenuMan's icon or an empty part of the menu bar, and for the shortcut. The bar itself comes
-    /// with 13Z-1000.
     func openHiddenBar() {
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) else { return }
+        // A copy of the status item on another display needn't share its window's coordinates.
+        let frame = menuBarItem?.window?.frame
+        let anchor = frame.flatMap { NSMouseInRect(pointer, $0, false) ? $0.midX : nil } ?? pointer.x
+        toggleHiddenBar(on: screen, centeredAt: anchor)
+    }
+
+    func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat) {
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
+        if hiddenBar.isVisible {
+            hiddenBar.close()
+        } else {
+            hiddenBar.show(
+                on: screen, centeredAt: anchorX, apps: apps, preferences: preferences,
+                statusWindow: menuBarItem?.window,
+            )
+        }
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
@@ -95,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func willSleep() {
+        hiddenBar.close()
         switches.pause()
     }
 

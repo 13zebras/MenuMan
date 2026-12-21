@@ -52,6 +52,23 @@ final class SettingsTests {
     }
 
     @Test
+    func `the hidden bar remembers its style and spacing and falls back for unknown values`() {
+        let settings = Preferences(defaults: defaults)
+        #expect(settings.barStyle == .vertical)
+        #expect(settings.barSpacing == .medium)
+        settings.barStyle = .horizontal
+        settings.barSpacing = .large
+        let saved = Preferences(defaults: defaults)
+        #expect(saved.barStyle == .horizontal)
+        #expect(saved.barSpacing == .large)
+        defaults.set("unknown", forKey: "hiddenBarStyle")
+        defaults.set("unknown", forKey: "hiddenBarSpacing")
+        let fallback = Preferences(defaults: defaults)
+        #expect(fallback.barStyle == .vertical)
+        #expect(fallback.barSpacing == .medium)
+    }
+
+    @Test
     func `the icon style survives a relaunch, and an unknown one becomes the first`() {
         #expect(Preferences(defaults: defaults).icon == .chevron)
         Preferences(defaults: defaults).icon = .ellipsis

@@ -5,7 +5,7 @@ final class MenuBarTests: XCTestCase {
     func testRightClickOpensTheMenuAndSettings() {
         let app = XCUIApplication()
         // Keeps the test from adding a login item.
-        app.launchArguments = ["-startAtLoginWasSetUp", "YES"]
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()"]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
@@ -13,7 +13,11 @@ final class MenuBarTests: XCTestCase {
 
         let settings = icon.menuItems["Settings…"]
         icon.click()
-        XCTAssertFalse(settings.waitForExistence(timeout: 2), "A left click opens no menu")
+        let emptyBar = app.staticTexts["No hidden apps"]
+        XCTAssertTrue(emptyBar.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(settings.exists, "A left click opens no menu")
+        icon.click()
+        XCTAssertTrue(emptyBar.waitForNonExistence(timeout: 5), app.debugDescription)
         icon.rightClick()
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(icon.menuItems["Quit DEV MenuMan"].exists)
