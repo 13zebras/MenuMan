@@ -167,11 +167,9 @@ public final class MenuBarSwitches {
     }
 
     public func retry() {
-        if failedToggle {
-            setShowingEverything(!isShowingEverything)
-        } else {
-            applyLists()
-        }
+        applyLists()
+        // Without access, the toggle would only say that it worked.
+        if failedToggle, updateProblem == nil { setShowingEverything(!isShowingEverything) }
     }
 
     /// The lists stay intact. On relaunch there's no active pick, so the lists hide the icon again.

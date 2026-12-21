@@ -114,6 +114,26 @@ final class PermissionsTests {
     }
 
     @Test
+    func `a retry without access leaves a failed toggle for later`() async {
+        Permission.allCases.forEach(give)
+        await check()
+        switches.move(caffeine, to: .hidden)
+        store.ignoresWrites = true
+        switches.setShowingEverything(true)
+        store.ignoresWrites = false
+        // Nothing has noticed the lost access yet.
+        store.problem = .noAccess
+        switches.retry()
+        #expect(!switches.isShowingEverything)
+        #expect(switches.problem == .noAccess)
+        give(.controlCenterFolder)
+        switches.retry()
+        #expect(switches.isShowingEverything)
+        #expect(switches.problem == nil)
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test
     func `a check without a change leaves the switches and the list alone`() async {
         Permission.allCases.forEach(give)
         await check()
