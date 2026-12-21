@@ -166,6 +166,8 @@ private struct AppLists: View {
     let apps: MenuBarApps
     let switches: MenuBarSwitches
     @State private var dragSource = UUID()
+    @State private var insertion: Int?
+    private let rowHeight: CGFloat = 30
 
     var body: some View {
         let all = apps.all
@@ -209,32 +211,47 @@ private struct AppLists: View {
                 }
                 Text(explanation).font(.callout).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                 Divider()
-                List {
-                    ForEach(rows) { app in
-                        row(app, in: rows)
-                    }
-                    .dropDestination(for: DraggedApp.self) { items, offset in
-                        drop(items, into: group, at: offset, in: rows)
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .accessibilityLabel(title)
-                .overlay {
-                    if rows.isEmpty {
-                        Text("Drop apps here")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
-                            .dropDestination(for: DraggedApp.self) { items, _ in
-                                drop(items, into: group, at: 0, in: rows)
+                // The drag gestures of List and the row can both stay active after a drop on macOS 27.
+                GeometryReader { size in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(rows) { app in
+                                row(app, in: rows)
+                                    .frame(height: rowHeight)
+                                    .padding(.horizontal, 6)
                             }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: size.size.height, alignment: .top)
+                        .contentShape(Rectangle())
+                        .overlay {
+                            if rows.isEmpty { Text("Drop apps here").foregroundStyle(.secondary) }
+                        }
+                        .overlay(alignment: .top) {
+                            if group == .hidden, let insertion {
+                                Rectangle().fill(.tint).frame(height: 2).offset(y: CGFloat(insertion) * rowHeight)
+                            }
+                        }
+                        .dropDestination(for: DraggedApp.self) { items, session in
+                            drop(items, into: group, at: offset(session, in: rows), in: rows)
+                        }
+                        .onDropSessionUpdated { session in
+                            guard group == .hidden else { return }
+                            switch session.phase {
+                            case .entering, .active: insertion = offset(session, in: rows)
+                            default: insertion = nil
+                            }
+                        }
                     }
+                    .accessibilityLabel(title)
                 }
             }
             .padding(6)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func offset(_ session: DropSession, in rows: [MenuBarApp]) -> Int {
+        min(rows.count, max(0, Int((session.location.y / rowHeight).rounded())))
     }
 
     private func drop(_ items: [DraggedApp], into group: MenuBarSwitches.Group, at offset: Int, in rows: [MenuBarApp]) {
