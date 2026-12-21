@@ -47,14 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
         )
         showMenuBarItem()
-        emptyMenuBarClicks = EmptyMenuBarClicks { [weak self] screen, place, click in
-            self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
-        }
-        Task {
-            for await shortcut in Observations({ [preferences] in preferences.hiddenBarShortcut }) {
-                hiddenBarShortcut.set(shortcut)
-            }
-        }
+        emptyMenuBarClicks = EmptyMenuBarClicks(
+            barIsOpen: { [hiddenBar] in hiddenBar.isVisible },
+            onClick: { [weak self] screen, place, click in
+                self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
+            },
+        )
+        hiddenBarShortcut.set(preferences.hiddenBarShortcut)
         switches.applyLists()
         apps.refresh()
         openSetupForMissingPermissions()

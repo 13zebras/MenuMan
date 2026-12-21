@@ -16,7 +16,17 @@ struct HiddenBarView: View, Equatable {
                 let axis: Axis.Set = style == .vertical ? .vertical : .horizontal
                 ViewThatFits(in: axis) {
                     items
-                    ScrollView(axis) { items }
+                    ScrollViewReader { proxy in
+                        ScrollView(axis) { items }
+                            // The highlight of an icon is larger than the icon, and would be cut off.
+                            .scrollClipDisabled()
+                            // A long bar shows only a part, and the keyboard can choose an entry outside it.
+                            .onChange(of: selection, initial: true) {
+                                if let selection, entries.indices.contains(selection) {
+                                    proxy.scrollTo(entries[selection].id)
+                                }
+                            }
+                    }
                 }
             }
         }
@@ -49,8 +59,6 @@ struct HiddenBarView: View, Equatable {
         }
     }
 
-    // shortcut: a chosen entry outside the visible part of a long bar isn't scrolled into view. Add a
-    // `ScrollViewReader` when a user hides more apps than fit on the screen.
     private func isChosen(_ app: MenuBarApp) -> Bool {
         selection.map { entries.indices.contains($0) && entries[$0].id == app.id } ?? false
     }

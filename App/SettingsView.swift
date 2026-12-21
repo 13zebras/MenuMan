@@ -34,14 +34,18 @@ struct SettingsView: View {
             }
             .disabled(preferences.barStyle != .horizontal)
             LabeledContent {
-                ShortcutRecorder(shortcut: $preferences.hiddenBarShortcut)
+                // A shortcut that can't be used isn't saved, so the one that works stays.
+                ShortcutRecorder(shortcut: Binding(
+                    get: { preferences.hiddenBarShortcut },
+                    set: { if hiddenBarShortcut.set($0) { preferences.hiddenBarShortcut = $0 } },
+                ))
             } label: {
                 Text("Hidden bar shortcut")
                 Text("Opens and closes the hidden bar from every app.")
             }
-            if hiddenBarShortcut.isRefused {
+            if let refused = hiddenBarShortcut.refused {
                 Label(
-                    "macOS refused this shortcut. Another app may use it.",
+                    "\(refused.description) can't be used. Another app or another shortcut uses it.",
                     systemImage: "exclamationmark.triangle.fill",
                 )
             }

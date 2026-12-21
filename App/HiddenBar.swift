@@ -49,6 +49,7 @@ final class HiddenBar: NSObject {
     ) {
         let placement = HiddenBarPlacement(
             screen: screen.frame, visibleFrame: screen.visibleFrame, safeTop: screen.safeAreaInsets.top,
+            hasMenuBar: screen.hasMenuBar,
         )
         dismissalClick = nil
         updates = Task {
@@ -110,9 +111,11 @@ final class HiddenBar: NSObject {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
             guard let self, event.window !== panel else { return }
-            if event.type == .leftMouseDown {
-                dismissalClick = event.cgEvent?.getIntegerValueField(.mouseEventNumber)
-            }
+            // Only such a click can ask for the bar again. A number that is kept for any other click could match a
+            // later click on MenuMan's icon, since made-up clicks all have the number 0.
+            let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+                && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
+            dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
             close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in
