@@ -1,4 +1,3 @@
-import AppKit
 import XCTest
 
 /// Only a real menu bar shows where a click lands, and which app gets the keys.
@@ -84,16 +83,15 @@ final class HiddenBarOpeningTests: XCTestCase {
         XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
     }
 
-    /// The bar gives up the keyboard before a press. Needs a running app whose menu bar icon doesn't answer one: VM 2
-    /// has `build/test-apps/SlowPress.app`.
+    /// The bar gives up the keyboard before a press. SlowPress is a test app whose menu bar icon doesn't answer one.
     @MainActor
     func testTheBarTakesTheKeyboardBackAfterAPressThatFails() throws {
         let slowPress = "com.13zebras.test.SlowPress"
-        try XCTSkipUnless(
-            NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == slowPress },
-            "SlowPress isn't running",
-        )
         try XCTSkipUnless(XCUIApplication(bundleIdentifier: "com.apple.TextEdit").state == .notRunning)
+        let products = Bundle.main.bundleURL.deletingLastPathComponent()
+        let helper = XCUIApplication(url: products.appendingPathComponent("SlowPress.app"))
+        helper.launch()
+        defer { helper.terminate() }
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\(slowPress),com.apple.TextEdit)",
@@ -105,7 +103,7 @@ final class HiddenBarOpeningTests: XCTestCase {
 
         app.typeKey("b", modifierFlags: [.control, .option])
         let entry = app.buttons["SlowPress"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
         XCTAssertTrue(entry.isSelected)
         app.typeKey(.return, modifierFlags: [])
         let message = app.staticTexts["SlowPress didn’t respond to the press."].firstMatch
