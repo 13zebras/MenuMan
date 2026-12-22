@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 /// Only a real menu bar shows where a click lands, and which app gets the keys.
@@ -81,5 +82,36 @@ final class HiddenBarOpeningTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["TextEdit isn’t running."].firstMatch.waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
+    }
+
+    /// The bar gives up the keyboard before a press. Needs a running app whose menu bar icon doesn't answer one: VM 2
+    /// has `build/test-apps/SlowPress.app`.
+    @MainActor
+    func testTheBarTakesTheKeyboardBackAfterAPressThatFails() throws {
+        let slowPress = "com.13zebras.test.SlowPress"
+        try XCTSkipUnless(
+            NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == slowPress },
+            "SlowPress isn't running",
+        )
+        try XCTSkipUnless(XCUIApplication(bundleIdentifier: "com.apple.TextEdit").state == .notRunning)
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\(slowPress),com.apple.TextEdit)",
+            "-hiddenBarShortcut", shortcut, "-hiddenBarClosing", "<dict><key>timer</key><false/></dict>",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
+
+        app.typeKey("b", modifierFlags: [.control, .option])
+        let entry = app.buttons["SlowPress"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(entry.isSelected)
+        app.typeKey(.return, modifierFlags: [])
+        let message = app.staticTexts["SlowPress didn’t respond to the press."].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        XCTAssertTrue(entry.isSelected, "The bar has its selection again")
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(app.buttons["TextEdit"].firstMatch.isSelected, "And the arrow keys")
     }
 }
