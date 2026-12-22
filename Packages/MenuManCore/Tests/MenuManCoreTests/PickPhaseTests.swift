@@ -225,7 +225,7 @@ extension MenuBarAppsTests {
         let events = source.events.continuation
         apps.sleepForPick = { delay in
             if delay == .seconds(10) {
-                #expect(apps.isPicking && apps.pickMessage != nil, "The time waits while the bar asks for the click")
+                #expect(apps.isPicking && apps.pickMessage == nil, "The bar asks for nothing, and its time waits")
                 // The click by hand comes during the 10 seconds.
                 events.yield(.opened)
                 try await Task.sleep(for: .milliseconds(250))
@@ -237,7 +237,6 @@ extension MenuBarAppsTests {
         apps.pick(apps.hidden[0]) {
             closedBar = true
             #expect(apps.pickedMenuMayBeOpen)
-            #expect(apps.pickMessage == nil, "A bar that stays open no longer asks for the click")
             apps.barClosed()
             events.yield(.closed)
         }
@@ -246,44 +245,70 @@ extension MenuBarAppsTests {
         #expect(switches.isAllowed[caffeine] == false)
     }
 
-    /// No closing is reported for what the user opened by hand. Only a menu closes under a click on MenuMan's icon.
+    /// The closing of a menu under a click on MenuMan's icon isn't always reported. A window stays open under it.
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
-    func `a click that opens the bar ends a menu opened by hand, and keeps a window opened after it`(
-        window: Bool,
-    ) async {
+    func `a click that opens the bar ends a menu opened by hand, and keeps a window`(window: Bool) async {
         let (apps, switches) = await hideCaffeine()
         let events = source.events.continuation
-        var timeout: Task<Void, Never>?
         apps.sleepForPick = { delay in
             if delay == .seconds(4) { return try await Task.sleep(for: delay) }
             guard delay == .seconds(10) else { return }
-            timeout = apps.pickTimeout
-            // In the order of this list, each event after the pick has handled the one before.
-            for (event, open) in [(IconEvent.opened, true)] +
-                (window ? [(.closed, false), (.openedWindow, true)] : [])
-            {
-                events.yield(event)
-                while apps.pickedMenuMayBeOpen != open {
-                    await Task.yield()
-                }
-            }
-            apps.barOpened(byClick: true)
+            // The click by hand comes during the 10 seconds, and ends them.
+            events.yield(window ? .openedWindow : .opened)
+            try await Task.sleep(for: .seconds(60))
         }
         events.yield(.pressing(1))
         events.yield(.accepted)
-        apps.pick(apps.hidden[0]) { apps.barClosed() }
-        while timeout == nil {
+        var opened = false
+        apps.pick(apps.hidden[0]) {
+            opened = true
+            apps.barClosed()
+        }
+        let picking = apps.picking
+        while !opened {
             await Task.yield()
         }
-        // The 10 seconds end.
-        await timeout?.value
+        apps.barOpened(byClick: true)
         #expect(apps.pickedMenuMayBeOpen == window)
         #expect(switches.isAllowed[caffeine] == window)
-
-        apps.barOpened(byClick: true)
-        #expect(switches.isAllowed[caffeine] == window, "The menu that closed earlier is no menu under this click")
         events.yield(.closed)
-        await apps.picking?.value
+        await picking?.value
         #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    enum Action: Sendable { case none, openAndClose, leaveOpen }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [Action.none, .openAndClose, .leaveOpen])
+    func `an accepted action gets one press and time to open the menu by hand`(action: Action) async {
+        let (apps, switches) = await hideCaffeine()
+        let events = source.events.continuation
+        var opened = false, timeIsUp = false
+        apps.sleepForPick = { delay in
+            if delay == .seconds(4) { return try await Task.sleep(for: delay) }
+            guard delay == .seconds(10) else { return }
+            #expect(apps.isPicking && apps.pickMessage == nil, "The bar asks for nothing, and its time waits")
+            #expect(switches.isAllowed[caffeine] == true)
+            if action != .none { events.yield(.opened) }
+            if action == .openAndClose { events.yield(.closed) }
+            try await Task.sleep(for: .milliseconds(250))
+            timeIsUp = true
+        }
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        apps.pick(apps.hidden[0]) { opened = true }
+        let picking = apps.picking
+        if action == .leaveOpen {
+            while !opened {
+                await Task.yield()
+            }
+            await apps.pickTimeout?.value
+            #expect(switches.isAllowed[caffeine] == true, "An open menu has no time limit")
+            events.yield(.closed)
+        }
+        await picking?.value
+        #expect(timeIsUp == (action == .none), "A menu that closes ends the pick at once")
+        #expect(source.presses == 1)
+        #expect(switches.isAllowed[caffeine] == false)
+        #expect(apps.pickMessage == nil)
     }
 }

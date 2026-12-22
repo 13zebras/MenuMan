@@ -122,7 +122,8 @@ final class HiddenBar: NSObject {
         if keys != nil { panel.makeKey() }
     }
 
-    /// Nil while the time must not run. It must not end a pick before its menu opens, or while it asks for a click.
+    /// Nil while the time must not run. It must not end a pick before its menu opens, or while its icon waits for a
+    /// click by hand.
     /// A message that ends a pick starts the time in full.
     private var timerDelay: Duration? {
         guard isVisible, !pointerIsInside, textInputMenu == nil, let apps, !apps.isPicking else { return nil }

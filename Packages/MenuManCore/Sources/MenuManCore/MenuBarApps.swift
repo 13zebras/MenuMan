@@ -146,45 +146,27 @@ public final class MenuBarApps {
         case .accepted:
             phase = .accepted
             pickTimeout?.cancel()
-            pickTimeout = Task { await allowManualClick(app) }
+            pickTimeout = Task { await allowManualClick() }
         case .opened, .openedWindow:
             openItem = if case .opened = event { .menu } else { .window }
-            if phase == .manual {
-                pickMessage = nil
-            } else {
-                pickTimeout?.cancel()
-                phase = .opened
-            }
+            // Also what the user opens by hand: from here, only its closing ends the pick.
+            pickTimeout?.cancel()
+            phase = .opened
             // The press is over, so the icons of other apps may move again.
             switches.pickOpened()
             if !barDismissed { onOpen() }
         case .closed:
-            itemClosed()
-        }
-    }
-
-    /// During the time for a click by hand, the user may still open the item again.
-    private func itemClosed() {
-        if phase == .manual {
-            openItem = nil
-        } else {
             cancelPick()
         }
     }
 
-    private func allowManualClick(_ app: MenuBarApp) async {
+    /// The click on some icons opens nothing, as on one that only turns its app on and off. Such an icon stays for a
+    /// while, so that the user can click it by hand.
+    private func allowManualClick() async {
         guard await (try? sleepForPick(.seconds(2))) != nil, !Task.isCancelled else { return }
         phase = .manual
-        if !barDismissed {
-            pickMessage = "\(app.name) opened no menu. Click or right-click its icon within 10 seconds."
-        }
         guard await (try? sleepForPick(.seconds(10))) != nil, !Task.isCancelled else { return }
-        if openItem != nil {
-            phase = .opened
-            pickMessage = nil
-        } else {
-            cancelPick()
-        }
+        cancelPick()
     }
 
     private func finishPick(_ app: MenuBarApp) {
@@ -221,8 +203,9 @@ public final class MenuBarApps {
     /// that opens later has its own time, also when the closing of that menu was never reported.
     public var isPicking: Bool { switches.picked != nil && !barDismissed }
 
-    /// From just before the press on the picked app's icon until its menu has closed, or the press has failed.
-    public var pickedMenuMayBeOpen: Bool { phase == .manual ? openItem != nil : owner != nil }
+    /// From just before the press on the picked app's icon until its menu has closed, or the press has failed. Not
+    /// while the icon waits for a click by hand.
+    public var pickedMenuMayBeOpen: Bool { phase != .manual && owner != nil }
 
     /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
     /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
@@ -240,7 +223,7 @@ public final class MenuBarApps {
     /// A click that opens the bar has closed a picked menu that was still open, also when that closing is never
     /// reported. A window can stay open under the click, and the shortcut opens the bar beside a menu.
     public func barOpened(byClick: Bool) {
-        if byClick, openItem == .menu { itemClosed() }
+        if byClick, openItem == .menu { cancelPick() }
     }
 
     /// Ends a pick whose icon isn't pressed yet, as when the bar closes or opens another entry.

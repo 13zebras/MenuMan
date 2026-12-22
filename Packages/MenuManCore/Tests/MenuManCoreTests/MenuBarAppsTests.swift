@@ -336,7 +336,7 @@ extension MenuBarAppsTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `a menu opening as the delay ends cancels the manual click offer`() async {
+    func `a menu opening as the delay ends cancels the time for a click by hand`() async {
         source.running = [app(caffeine)]
         let (apps, switches) = await launch()
         switches.move(caffeine, to: .hidden)
@@ -362,39 +362,5 @@ extension MenuBarAppsTests {
         }
         await apps.picking?.value
         #expect(switches.isAllowed[caffeine] == false)
-    }
-
-    enum Action: Sendable { case none, openAndClose, leaveOpen }
-
-    @Test(.timeLimit(.minutes(1)), arguments: [Action.none, .openAndClose, .leaveOpen])
-    func `an accepted action gets one press and time to open the menu by hand`(action: Action) async {
-        source.running = [app(caffeine)]
-        let (apps, switches) = await launch()
-        switches.move(caffeine, to: .hidden)
-        apps.sleepForPick = { delay in
-            try await Task.sleep(for: delay == .seconds(10) ? .milliseconds(250) : delay)
-        }
-        let events = source.events.continuation
-        events.yield(.pressing(1))
-        events.yield(.accepted)
-        apps.pick(apps.hidden[0]) { Issue.record("Closed the bar for a manual click") }
-        for await message in Observations({ apps.pickMessage }) where message != nil {
-            #expect(message?.contains("10 seconds") == true)
-            break
-        }
-        apps.barClosed()
-        #expect(apps.pickMessage == nil)
-        #expect(switches.isAllowed[caffeine] == true)
-        if action != .none { events.yield(.opened) }
-        if action == .openAndClose { events.yield(.closed) }
-        await apps.pickTimeout?.value
-        #expect(switches.isAllowed[caffeine] == (action == .leaveOpen))
-        if action == .leaveOpen {
-            events.yield(.closed)
-            await apps.picking?.value
-        }
-        #expect(source.presses == 1)
-        #expect(switches.isAllowed[caffeine] == false)
-        #expect(apps.pickMessage == nil)
     }
 }
