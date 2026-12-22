@@ -56,7 +56,7 @@ struct SettingsView: View {
             .disabled(preferences.barStyle != .horizontal)
             SettingRow(
                 "Text Input entry",
-                "Adds the input sources and Emoji & Symbols to the hidden bar.",
+                "Adds input sources, Emoji & Symbols, and Keyboard Viewer to the hidden bar.",
             ) {
                 Toggle("Text Input entry", isOn: $preferences.showsTextInput).toggleStyle(.switch)
             }

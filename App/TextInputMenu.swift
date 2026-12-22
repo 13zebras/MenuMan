@@ -42,7 +42,10 @@ enum TextInputMenu {
             guard let emojiTarget else { return NSSound.beep() }
             Task { if await !EmojiPicker.open(in: emojiTarget) { NSSound.beep() } }
         })
-        // No Keyboard Viewer: macOS 27.3 has no public call that opens it reliably.
+        menu.addItem(item("Show Keyboard Viewer") {
+            onChoice()
+            if !KeyboardViewer.open() { NSSound.beep() }
+        })
         menu.addItem(.separator())
         menu.addItem(item("Open Keyboard Settings…") {
             onChoice()

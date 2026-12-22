@@ -7,6 +7,41 @@ final class HiddenBarOpeningTests: XCTestCase {
         + "<key>key</key><string>B</string></dict>"
 
     @MainActor
+    func testTextInputOpensAndReopensKeyboardViewer() throws {
+        let viewer = XCUIApplication(bundleIdentifier: "com.apple.inputmethod.AssistiveControl")
+        try XCTSkipUnless(viewer.state == .notRunning, "Leave an existing accessibility session alone")
+        let panel = viewer.windows["Assistive Control Panel"]
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-alwaysHiddenApps", "()",
+            "-showsTextInput", "YES", "-hiddenBarClosing", "<dict><key>pick</key><true/></dict>",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let icon = app.statusItems["DEV MenuMan"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+
+        func show() {
+            icon.click()
+            app.buttons["Text Input"].firstMatch.click()
+            app.menuItems["Show Keyboard Viewer"].firstMatch.click()
+            XCTAssertTrue(panel.buttons["esc"].waitForExistence(timeout: 6))
+        }
+        func close() {
+            // The viewer exposes its buttons to Accessibility as disabled.
+            panel.buttons["Close"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        }
+
+        defer { if panel.buttons["Close"].exists { close() } }
+        show()
+        show()
+        XCTAssertFalse(panel.waitForNonExistence(timeout: 1), "A second choice leaves the viewer open")
+        close()
+        show()
+    }
+
+    @MainActor
     func testTheIconAnEmptyClickAndTheShortcutOpenAndCloseTheBar() {
         let app = XCUIApplication()
         // No app is hidden, so the bar shows one line of text.
