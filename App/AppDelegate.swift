@@ -202,12 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
 
         setupChecks?.cancel()
-        setupChecks = Task {
-            while !Task.isCancelled, window.isVisible {
-                permissions.check()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        setupChecks = Task { await permissions.checkUntilGranted { window.isVisible } }
     }
 
     /// `kill` and `pkill` would end the app without putting the hidden icons back.

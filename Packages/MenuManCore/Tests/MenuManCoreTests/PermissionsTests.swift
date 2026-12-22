@@ -167,6 +167,30 @@ final class PermissionsTests {
         #expect(permissions.missing.isEmpty)
     }
 
+    @Test
+    func `the setup window's checks end once both are given`() async {
+        var sleeps = 0
+        await permissions.checkUntilGranted(while: { sleeps < 10 }, sleep: { [self] _ in
+            sleeps += 1
+            await apps.reading?.value
+            if sleeps == 2 { Permission.allCases.forEach(give) }
+        })
+        #expect(permissions.missing.isEmpty)
+        #expect(sleeps == 3, "One more check finds them, and none follows")
+    }
+
+    @Test
+    func `the setup window's checks end when it closes with a permission missing`() async {
+        var sleeps = 0
+        give(.accessibility)
+        await permissions.checkUntilGranted(while: { sleeps < 2 }, sleep: { [self] _ in
+            sleeps += 1
+            await apps.reading?.value
+        })
+        #expect(permissions.missing == [.controlCenterFolder])
+        #expect(sleeps == 2)
+    }
+
     private func give(_ permission: Permission) {
         switch permission {
         case .accessibility: source.hasAccessibility = true
