@@ -65,10 +65,24 @@ targets:
       - path: Tests/UITests
     dependencies:
       - target: MenuMan
+      # Built with the tests, which launch it from the products folder.
+      - target: SlowPress
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.13zebras.MenuMan.UITests
         GENERATE_INFOPLIST_FILE: YES
+
+  SlowPress:
+    type: application
+    platform: macOS
+    sources:
+      - path: Tests/SlowPress
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.13zebras.test.SlowPress
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
 
 schemes:
   MenuMan:
