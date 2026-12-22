@@ -76,9 +76,6 @@ public final class MenuBarSwitches {
         }
     }
 
-    /// Switches that MenuMan wrote without a read to check them. Their next values are no outside change.
-    private var unchecked: Set<String> = []
-
     private enum Keys {
         static let rules = "showRules"
         static let hidden = "hiddenApps"
@@ -271,10 +268,7 @@ extension MenuBarSwitches {
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
         if updateProblem == nil || updateProblem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed
-        {
-            unchecked = []
-            return
-        }
+        { return }
         update { apps in
             // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
             hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
@@ -324,8 +318,6 @@ extension MenuBarSwitches {
         do {
             var apps = try TrackedApps(data: store.read())
             let before = apps.isAllowed
-            for id in unchecked { isAllowed[id] = before[id] }
-            unchecked = []
             try change(&apps)
             isAllowed = before
             let wanted = apps.isAllowed
@@ -335,16 +327,11 @@ extension MenuBarSwitches {
                 return
             }
             let saved = Result { try store.write(apps.data()) }
+            // If the check below can't read, an outside change is one that differs from what was written. The
+            // problem of that read keeps `switchesChanged` from skipping the comparison.
+            if case .success = saved { isAllowed = wanted }
+            let now = try TrackedApps(data: store.read()).isAllowed
             let changed = wanted.filter { before[$0.key] != $0.value }
-            let now: [String: Bool]
-            do {
-                now = try TrackedApps(data: store.read()).isAllowed
-            } catch {
-                unchecked = Set(changed.keys)
-                // A write that failed says more than its check.
-                try saved.get()
-                throw error
-            }
             forgetRestored(now)
             // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.
             isAllowed = wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
