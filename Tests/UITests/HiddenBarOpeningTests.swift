@@ -43,7 +43,7 @@ final class HiddenBarOpeningTests: XCTestCase {
     }
 
     @MainActor
-    func testTheIconAnEmptyClickAndTheShortcutOpenAndCloseTheBar() {
+    func testTheIconAnEmptyClickAndTheShortcutOpenAndCloseTheBar() throws {
         let app = XCUIApplication()
         // No app is hidden, so the bar has only the Text Input entry.
         app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-hiddenBarShortcut", shortcut]
@@ -59,10 +59,8 @@ final class HiddenBarOpeningTests: XCTestCase {
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The next one closes it")
         XCTAssertFalse(bar.waitForExistence(timeout: 2), "And leaves it closed")
 
-        // The icons of macOS, of the test itself, and of the VM's test apps are left of MenuMan's. 400 points clear
-        // them.
         let corner = icon.coordinate(withNormalizedOffset: .zero)
-        let empty = corner.withOffset(CGVector(dx: -400, dy: 5))
+        let empty = try MenuBar.emptySpot(leftOf: icon)
         empty.click()
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "A click on the empty part opens the bar")
         empty.click()

@@ -20,7 +20,7 @@ final class HiddenBarClosingTests: XCTestCase {
     }
 
     @MainActor
-    func testOnlyTheUserClosesTheBar() {
+    func testOnlyTheUserClosesTheBar() throws {
         // The time is on too, and must not count.
         let app = launch(closing: "<key>timer</key><true/><key>seconds</key><integer>2</integer>"
             + "<key>onlyByUser</key><true/>")
@@ -29,9 +29,7 @@ final class HiddenBarClosingTests: XCTestCase {
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
         let bar = app.buttons["Text Input"].firstMatch
         let corner = icon.coordinate(withNormalizedOffset: .zero)
-        // The icons of macOS, of the test itself, and of the VM's test apps are left of MenuMan's. 400 points clear
-        // them.
-        let empty = corner.withOffset(CGVector(dx: -400, dy: 5))
+        let empty = try MenuBar.emptySpot(leftOf: icon)
 
         empty.click()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))

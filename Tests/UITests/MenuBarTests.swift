@@ -41,14 +41,15 @@ final class MenuBarTests: XCTestCase {
         XCTAssertTrue(window.waitForExistence(timeout: 5))
         let lists = window.scrollViews
         let name = "Test Icon"
-        try XCTSkipUnless(lists["Visible"].staticTexts[name].isHittable, "Needs the visible test app on VM 1")
+        // The row may be scrolled out of view, where nothing can hit it.
+        try XCTSkipUnless(lists["Visible"].staticTexts[name].exists, "Needs the visible test app on VM 1")
         let status = lists["Visible"].menuButtons["Move Test Icon"].value as? String
         try XCTSkipIf(status?.contains("Off in System Settings") == true, "Test Icon is off in System Settings")
-        // The list shows five apps, and the VM has more. A drag from a row that is scrolled out of view takes nothing.
+        // A list scrolls once the window is at its limit. A drag from a row that is scrolled out of view takes nothing.
         let visible = lists["Visible"], row = visible.staticTexts[name]
         for _ in 0 ..< 10 {
             if visible.frame.contains(row.frame) { break }
-            visible.scroll(byDeltaX: 0, deltaY: row.frame.midY > visible.frame.midY ? -40 : 40)
+            visible.scroll(byDeltaX: 0, deltaY: visible.frame.midY - row.frame.midY)
         }
         XCTAssertTrue(visible.frame.contains(row.frame), "Test Icon's row is in view")
         let center = CGVector(dx: 0.5, dy: 0.5)
@@ -76,13 +77,8 @@ final class MenuBarTests: XCTestCase {
         let settings = icon.menuItems["Settings…"]
         icon.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 0, dy: 300)).hover()
         // Control-F8 puts the keyboard on the leftmost icon, and each Right arrow moves it one icon on. No icon
-        // reports that it has the keyboard, so the test counts the ones left of MenuMan's. The menu bar's process
-        // lists them all, also the pill that macOS shows while an app uses Accessibility, and that one twice.
-        func icons(in element: any XCUIElementSnapshot) -> [CGRect] {
-            let isIcon = [.button, .menuBarItem, .statusItem].contains(element.elementType)
-            return (isIcon ? [element.frame] : []) + element.children.flatMap(icons)
-        }
-        let frames = try icons(in: XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").snapshot())
+        // reports that it has the keyboard, so the test counts the ones left of MenuMan's.
+        let frames = try MenuBar.iconFrames()
         let own = icon.frame
         let iconsOnTheLeft = Set(frames.filter { $0.minY < own.maxY && $0.midX < own.minX }.map(\.minX)).count
         app.typeKey(.F8, modifierFlags: [.control, .function])
