@@ -36,6 +36,8 @@ public final class MenuBarSwitches {
     public var problem: SwitchProblem? { updateProblem ?? (failedToggle ? .writeFailed : nil) }
     private var updateProblem: SwitchProblem?
     private var failedToggle = false
+    /// A toggle that rolled back can have changed some switches. The next report puts them back.
+    private var halfToggled = false
 
     private(set) var picked: String?
     /// From a pick until its menu is open. Until the press is over, the other icons keep their places.
@@ -188,6 +190,9 @@ extension MenuBarSwitches {
         if updateProblem == .writeFailed {
             isShowingEverything = !show
             failedToggle = true
+            // A write that worked in part leaves switches of both modes.
+            applyLists()
+            halfToggled = updateProblem != nil
             updateProblem = nil
         }
     }
@@ -260,12 +265,13 @@ extension MenuBarSwitches {
 
     func switchesChanged() {
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
-        if updateProblem == nil || updateProblem == .writeFailed,
+        if !halfToggled, updateProblem == nil || updateProblem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed
         {
             unchecked = []
             return
         }
+        halfToggled = false
         update { apps in
             // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
             hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
@@ -322,15 +328,12 @@ extension MenuBarSwitches {
             let recorded = (toTurnOn, toTurnOff)
             try change(&apps)
             // A write replaces the records of every app. One made from an old read would undo what macOS did since.
-            var attempts = 1
-            while apps.isAllowed != before {
-                let latest = try store.read()
-                guard latest != data else { break }
+            for attempt in 1 ... 3 {
+                guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
                 // Nothing was written, so there is no more to restore than before.
                 toTurnOn.formIntersection(recorded.0)
                 toTurnOff.formIntersection(recorded.1)
-                guard attempts < 3 else { throw SwitchProblem.writeFailed }
-                attempts += 1
+                guard attempt < 3 else { throw SwitchProblem.writeFailed }
                 data = latest
                 apps = try TrackedApps(data: data)
                 before = apps.isAllowed

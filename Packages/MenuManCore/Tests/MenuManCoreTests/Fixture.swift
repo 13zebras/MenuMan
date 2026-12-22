@@ -75,8 +75,10 @@ final class FakeStore: SwitchStore {
         if let problem = problem ?? writeProblem { throw problem }
         writes += 1
         if !ignoresWrites { self.data = data }
-        afterWrite?()
+        // It may set the next one.
+        let hook = afterWrite
         afterWrite = nil
+        hook?()
     }
 
     func watch(onChange: @escaping @MainActor () -> Void) {

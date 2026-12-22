@@ -69,6 +69,40 @@ final class SwitchSafetyTests {
         #expect(switches.group(of: caffeine) == .visible)
     }
 
+    @Test(arguments: [true, false], [true, false])
+    func `a toggle that fails after a partial write puts the old mode back, at once or at the next report`(
+        show: Bool, lasting: Bool,
+    ) throws {
+        let store = FakeStore(fixture(timer: false))
+        let switches = try MenuBarSwitches(store: store, defaults: defaults())
+        switches.applyLists()
+        switches.move(caffeine, to: .hidden)
+        switches.move(timer, to: .alwaysHidden)
+        switches.setShowingEverything(!show)
+        let partial = { store.data = fixture(caffeine: false, timer: true) }
+        store.afterWrite = {
+            partial()
+            // Either every later write fails, or something else undoes the second write too.
+            if lasting { store.writeProblem = .writeFailed } else { store.afterWrite = partial }
+        }
+        switches.setShowingEverything(show)
+        #expect(switches.problem == .writeFailed)
+        #expect(switches.isShowingEverything == !show)
+        if lasting {
+            #expect(try text(store.data) == text(fixture(caffeine: false, timer: true)))
+            store.writeProblem = nil
+            store.reportChange()
+        }
+        #expect(try text(store.data) == text(fixture(caffeine: !show, timer: !show)))
+        #expect(switches.problem == .writeFailed, "The toggle itself waits for Try Again")
+        switches.retry()
+        #expect(switches.problem == nil)
+        #expect(switches.isShowingEverything == show)
+        #expect(try text(store.data) == text(fixture(caffeine: show, timer: show)))
+        #expect(switches.restore())
+        #expect(try text(store.data) == text(fixture(timer: false)))
+    }
+
     /// Changes the stored switches right after the read that a move starts its write from: its second read.
     private func change(_ store: FakeStore, afterReadOfMoveTo data: Data) {
         var reads = 0

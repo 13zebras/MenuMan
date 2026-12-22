@@ -344,26 +344,6 @@ extension SettingsTests {
         #expect(try text(store.data) == text(fixture(timer: false)))
     }
 
-    @Test(arguments: [true, false])
-    func `a partial write preserves both original switches after rollback`(show: Bool) throws {
-        let store = FakeStore(fixture(timer: false))
-        let switches = MenuBarSwitches(store: store, defaults: defaults)
-        switches.applyLists()
-        switches.move(caffeine, to: .hidden)
-        switches.move(timer, to: .alwaysHidden)
-        switches.setShowingEverything(!show)
-        store.afterWrite = {
-            store.data = fixture(caffeine: false, timer: true)
-            store.writeProblem = .writeFailed
-        }
-        switches.setShowingEverything(show)
-        #expect(switches.problem == .writeFailed)
-        #expect(switches.isShowingEverything == !show)
-        store.writeProblem = nil
-        #expect(switches.restore())
-        #expect(try text(store.data) == text(fixture(timer: false)))
-    }
-
     @Test
     func `ending Show Everything never reverses a pending switch-off`() throws {
         let store = FakeStore(fixture())
