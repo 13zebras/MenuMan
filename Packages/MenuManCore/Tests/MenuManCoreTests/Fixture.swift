@@ -53,7 +53,7 @@ final class FakeStore: SwitchStore {
     var writeProblem: SwitchProblem?
     var ignoresWrites = false
     var writes = 0
-    /// Runs once, between a write and the read that checks it.
+    /// Runs once, between a write and the read that checks it, also when that write fails.
     var afterWrite: (() -> Void)?
     private(set) var onChange: (() -> Void)?
     var hasAccess: Bool { problem != .noAccess }
@@ -68,11 +68,13 @@ final class FakeStore: SwitchStore {
     }
 
     func write(_ data: Data) throws {
+        defer {
+            afterWrite?()
+            afterWrite = nil
+        }
         if let problem = problem ?? writeProblem { throw problem }
         writes += 1
         if !ignoresWrites { self.data = data }
-        afterWrite?()
-        afterWrite = nil
     }
 
     func watch(onChange: @escaping @MainActor () -> Void) {

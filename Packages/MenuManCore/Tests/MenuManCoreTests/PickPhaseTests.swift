@@ -268,6 +268,7 @@ extension MenuBarAppsTests {
                 }
             }
             apps.barOpened(byClick: true)
+            #expect(switches.isAllowed[caffeine] == window, "Another opening of that menu would not be reported")
         }
         events.yield(.pressing(1))
         events.yield(.accepted)

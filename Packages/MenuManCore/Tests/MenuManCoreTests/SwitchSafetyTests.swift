@@ -55,9 +55,10 @@ final class SwitchSafetyTests {
         try install.expectStored(caffeine: true, timer: true)
     }
 
-    @Test(arguments: [true, false])
+    /// - Parameter reported: False if Try Again reads the switches before macOS reports the change.
+    @Test(arguments: [true, false], [true, false])
     func `after a hide that couldn't be checked, only a switch turned on elsewhere makes the app visible`(
-        turnedOn: Bool,
+        turnedOn: Bool, reported: Bool,
     ) throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches
         install.store.afterWrite = { [store = install.store] in store.problem = .unreadable }
@@ -66,15 +67,38 @@ final class SwitchSafetyTests {
         #expect(switches.problem == .unreadable)
 
         install.store.problem = nil
-        // The first read that works is the one for this change.
-        if turnedOn {
-            install.store.changeOutside(fixture())
-        } else {
+        if turnedOn { install.store.data = fixture() }
+        // The first read that works.
+        if reported {
             install.store.reportChange()
+        } else {
+            switches.retry()
         }
         #expect(switches.group(of: caffeine) == (turnedOn ? .visible : .hidden))
         #expect(switches.problem == nil)
         try install.expectStored(caffeine: turnedOn, timer: true)
+    }
+
+    @Test
+    func `a toggle rolls back after a write that failed, also when no read works after it`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
+        switches.move(caffeine, to: .hidden)
+        store.writeProblem = .writeFailed
+        // The read that checks the write fails, and so does the read of the retry.
+        store.afterWrite = { store.problem = .unreadable }
+        switches.setShowingEverything(true)
+        #expect(!switches.isShowingEverything)
+        #expect(switches.problem == .unreadable)
+        try install.expectStored(caffeine: false, timer: true)
+
+        store.problem = nil
+        store.writeProblem = nil
+        store.reportChange()
+        #expect(switches.problem == .writeFailed, "The toggle still needs Try Again")
+        try install.expectStored(caffeine: false, timer: true)
+        switches.retry()
+        #expect(switches.isShowingEverything && switches.problem == nil)
+        try install.expectStored(caffeine: true, timer: true)
     }
 
     @Test(arguments: [true, false])

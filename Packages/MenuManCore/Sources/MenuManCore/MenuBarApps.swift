@@ -159,16 +159,11 @@ public final class MenuBarApps {
             switches.pickOpened()
             if !barDismissed { onOpen() }
         case .closed:
-            itemClosed()
-        }
-    }
-
-    /// During the time for a click by hand, the user may still open the item again.
-    private func itemClosed() {
-        if phase == .manual {
-            openItem = nil
-        } else {
-            cancelPick()
+            if phase == .manual {
+                openItem = nil
+            } else {
+                cancelPick()
+            }
         }
     }
 
@@ -240,7 +235,8 @@ public final class MenuBarApps {
     /// A click that opens the bar has closed a picked menu that was still open, also when that closing is never
     /// reported. A window can stay open under the click, and the shortcut opens the bar beside a menu.
     public func barOpened(byClick: Bool) {
-        if byClick, openItem == .menu { itemClosed() }
+        // Also during the time for a click by hand: without a reported closing, the next opening isn't reported.
+        if byClick, openItem == .menu { cancelPick() }
     }
 
     /// Ends a pick whose icon isn't pressed yet, as when the bar closes or opens another entry.
