@@ -274,7 +274,6 @@ extension MenuBarSwitches {
             // A write replaces the records of every app. One made from an old read would undo what macOS did since.
             for attempt in 1 ... 3 {
                 guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
-                guard attempt < 3 else { throw SwitchProblem.writeFailed }
                 forgetStaged()
                 // What differs from the read before is an outside change, as after a report.
                 isAllowed = before
@@ -282,6 +281,8 @@ extension MenuBarSwitches {
                 apps = try TrackedApps(data: data)
                 before = apps.isAllowed
                 if !listsWin { takeOutsideChanges(from: before) }
+                // Only after the last read is taken in too: a retry reads again, and would undo its change.
+                guard attempt < 3 else { throw SwitchProblem.writeFailed }
                 try change(&apps)
             }
         } catch {

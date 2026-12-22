@@ -93,6 +93,25 @@ extension SettingsFileTests {
     }
 
     @Test
+    func `a switch turned on elsewhere at the last read before a write that gives up stays on`() throws {
+        let install = try install(), switches = install.switches, store = install.store
+        var rule = ShowRules()
+        rule.frontmost = true
+        switches.setLists(hidden: [timer, caffeine], alwaysHidden: [], rules: [caffeine: rule])
+        var reads = 0
+        // The stored data differs at each read. Only the last one that a write compares has the user's switch-on.
+        store.afterRead = {
+            reads += 1
+            store.data = fixture(caffeine: false, timer: reads == 4) + Data(repeating: 10, count: reads)
+            return reads < 4
+        }
+        switches.updateRules(front)
+        #expect(switches.problem == nil)
+        #expect(switches.group(of: timer) == .visible)
+        try install.expectStored(caffeine: true, timer: true)
+    }
+
+    @Test
     func `a front app stays shown through an open menu and a pick`() throws {
         let install = try install(), switches = install.switches
         hideWithFrontRule(switches)
