@@ -21,8 +21,8 @@ enum MenuBar {
         let menus = XCUIApplication(bundleIdentifier: owner).menuBars.firstMatch.menuBarItems.allElementsBoundByIndex
         let lastMenu = try XCTUnwrap(menus.map(\.frame.maxX).max(), "\(owner) has menus")
         let firstIcon = try XCTUnwrap(iconFrames().filter { $0.minY < own.maxY && $0.width > 0 }.map(\.minX).min())
-        XCTAssertGreaterThan(firstIcon - lastMenu, 20, "The menu bar has an empty part")
-        let middle = (lastMenu + firstIcon) / 2
+        // Thrown, so that no test clicks on a menu or an icon.
+        let middle = try XCTUnwrap(firstIcon - lastMenu > 20 ? (lastMenu + firstIcon) / 2 : nil, "No empty part")
         return icon.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle - own.minX, dy: 5))
     }
 }

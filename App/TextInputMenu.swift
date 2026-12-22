@@ -44,7 +44,7 @@ enum TextInputMenu {
         })
         menu.addItem(item("Show Keyboard Viewer") {
             onChoice()
-            if !KeyboardViewer.open() { NSSound.beep() }
+            Task { if await !KeyboardViewer.open() { NSSound.beep() } }
         })
         menu.addItem(.separator())
         menu.addItem(item("Open Keyboard Settings…") {

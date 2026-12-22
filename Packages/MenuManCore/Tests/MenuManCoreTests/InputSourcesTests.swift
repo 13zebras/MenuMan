@@ -11,4 +11,12 @@ struct InputSourcesTests {
         #expect(!ids.contains("com.apple.CharacterPaletteIM"))
         #expect(!InputSources.select("com.example.no-such-source"))
     }
+
+    @Test func `only a Keyboard Viewer that was read in full, and has no title bar buttons, is minimized`() {
+        #expect(KeyboardViewer.isMinimized(parts: ["AXGroup"]))
+        #expect(!KeyboardViewer.isMinimized(parts: ["AXGroup", "AXButton", "AXButton", "AXStaticText", "AXButton"]))
+        #expect(!KeyboardViewer.isMinimized(parts: ["AXGroup", nil]), "A part that couldn't be read may be a button")
+        #expect(!KeyboardViewer.isMinimized(parts: []))
+        #expect(!KeyboardViewer.isMinimized(parts: nil))
+    }
 }
