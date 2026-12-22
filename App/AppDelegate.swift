@@ -129,13 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         // Closing the bar can end a pick, so clear temporary reveals first.
         ruleMonitor.stop()
-        let restored = switches.restore()
+        #if DEBUG
+            // `-failRestore YES` shows the alert below after a restore that worked, to test it.
+            let restored = switches.restore() && !UserDefaults.standard.bool(forKey: "failRestore")
+        #else
+            let restored = switches.restore()
+        #endif
         // An open bar holds Escape in every app, also under the alert below.
         hiddenBar.close()
         apps.cancelPick()
         // A second signal would open a second alert.
         terminationSignal?.cancel()
         if !restored {
+            // This can't hold up a logout or a restart. macOS 27.3 asks an agent app to quit only after the point of
+            // no return, and ends the session within a second, with the alert still open (13Z-1013).
             let alert = NSAlert()
             alert.messageText = "\(MenuManApp.name) couldn’t restore all menu bar switches"
             alert.informativeText = """
