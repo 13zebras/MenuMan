@@ -4,8 +4,8 @@ final class MenuBarTests: XCTestCase {
     @MainActor
     func testRightClickOpensTheMenuAndSettings() {
         let app = XCUIApplication()
-        // Keeps the test from adding a login item.
-        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()"]
+        // Keeps the test from adding a login item, and the Mac's saved settings from adding an entry to the bar.
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-showsTextInput", "NO"]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
@@ -43,6 +43,13 @@ final class MenuBarTests: XCTestCase {
         try XCTSkipUnless(lists["Visible"].staticTexts[name].isHittable, "Needs the visible test app on VM 1")
         let status = lists["Visible"].menuButtons["Move Test Icon"].value as? String
         try XCTSkipIf(status?.contains("Off in System Settings") == true, "Test Icon is off in System Settings")
+        // The list shows five apps, and the VM has more. A drag from a row that is scrolled out of view takes nothing.
+        let visible = lists["Visible"], row = visible.staticTexts[name]
+        for _ in 0 ..< 10 {
+            if visible.frame.contains(row.frame) { break }
+            visible.scroll(byDeltaX: 0, deltaY: row.frame.midY > visible.frame.midY ? -40 : 40)
+        }
+        XCTAssertTrue(visible.frame.contains(row.frame), "Test Icon's row is in view")
         let center = CGVector(dx: 0.5, dy: 0.5)
         for title in ["Hidden", "Always Hidden", "Visible"] {
             let target = lists[title]
