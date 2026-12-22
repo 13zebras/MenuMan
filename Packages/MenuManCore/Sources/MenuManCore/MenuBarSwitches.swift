@@ -37,7 +37,7 @@ public final class MenuBarSwitches {
     /// A toggle that rolled back can have changed some switches. The next report puts them back.
     private var halfToggled = false
     /// Whether the last write worked, but the read that checks it failed. `isAllowed` then holds what was written.
-    private var unchecked = false
+    var unchecked = false
 
     private(set) var picked: String?
     /// From a pick until its menu is open. Until the press is over, the other icons keep their places.

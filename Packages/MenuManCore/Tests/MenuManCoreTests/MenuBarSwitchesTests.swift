@@ -136,16 +136,6 @@ final class MenuBarSwitchesTests {
     }
 
     @Test
-    func `the lists win after sleep`() throws {
-        let switches = launch()
-        switches.move(caffeine, to: .hidden)
-        switches.pause()
-        store.changeOutside(fixture())
-        switches.applyLists()
-        try expectStored(fixture(caffeine: false))
-    }
-
-    @Test
     func `a Hidden app that macOS doesn't track yet is hidden when its record appears`() throws {
         store.data = try PropertyListSerialization.data(fromPropertyList: [String](), format: .binary, options: 0)
         let switches = launch()

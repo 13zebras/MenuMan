@@ -32,6 +32,30 @@ final class SwitchSafetyTests {
         try #require(LostSaves(suiteName: folder.appending(path: "defaults").path))
     }
 
+    /// - Parameter unchecked: Whether the read that checks the last hide before the sleep fails.
+    @Test(arguments: [false, true])
+    func `the lists win after sleep`(unchecked: Bool) throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
+        switches.move(caffeine, to: .hidden)
+        var rule = ShowRules()
+        rule.frontmost = true
+        switches.setRules(rule, for: caffeine)
+        if unchecked {
+            switches.setShowingEverything(true)
+            store.afterWrite = { store.problem = .unreadable }
+            switches.setShowingEverything(false)
+            #expect(switches.problem == .unreadable)
+        }
+        switches.pause()
+        store.problem = nil
+        // macOS turns the switch on during the sleep.
+        store.changeOutside(fixture())
+        switches.applyLists()
+        try install.expectStored(caffeine: false, timer: true)
+        #expect(switches.hidden == [caffeine])
+        #expect(switches.showRules == [caffeine: rule])
+    }
+
     @Test
     func `a reveal that couldn't be checked is no outside change, so the app keeps its place and rules`() throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches
