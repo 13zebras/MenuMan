@@ -29,7 +29,9 @@ final class HiddenBarClosingTests: XCTestCase {
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
         let bar = app.staticTexts["No hidden apps"]
         let corner = icon.coordinate(withNormalizedOffset: .zero)
-        let empty = corner.withOffset(CGVector(dx: -200, dy: 5))
+        // The icons of macOS, of the test itself, and of the VM's test apps are left of MenuMan's. 400 points clear
+        // them.
+        let empty = corner.withOffset(CGVector(dx: -400, dy: 5))
 
         empty.click()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))

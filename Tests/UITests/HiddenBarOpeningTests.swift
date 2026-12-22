@@ -63,9 +63,10 @@ final class HiddenBarOpeningTests: XCTestCase {
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "The next one closes it")
         XCTAssertFalse(bar.waitForExistence(timeout: 2), "And leaves it closed")
 
-        // The icons of macOS and of the test itself are left of MenuMan's. 200 points clear them.
+        // The icons of macOS, of the test itself, and of the VM's test apps are left of MenuMan's. 400 points clear
+        // them.
         let corner = icon.coordinate(withNormalizedOffset: .zero)
-        let empty = corner.withOffset(CGVector(dx: -200, dy: 5))
+        let empty = corner.withOffset(CGVector(dx: -400, dy: 5))
         empty.click()
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "A click on the empty part opens the bar")
         empty.click()
