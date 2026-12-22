@@ -1,0 +1,70 @@
+import Foundation
+
+/// Show Everything, and the pick of one app: both show apps that stay in their lists.
+public extension MenuBarSwitches {
+    func setShowingEverything(_ show: Bool) {
+        guard show != isShowingEverything else { return }
+        failedToggle = false
+        // Catch a pending switch-on before revealing apps, but never undo a pending switch-off on the way out.
+        if show { switchesChanged() }
+        isShowingEverything = show
+        if !show { switchesChanged() }
+        // On the way out, the call above can already have tried the hide, and failed.
+        if !applyWithRetry(afterFailedWrite: !show && updateProblem == .writeFailed) {
+            isShowingEverything = !show
+            failedToggle = true
+            // A write that worked in part leaves switches of both modes.
+            applyLists()
+            halfToggled = updateProblem != nil
+            // A problem with reading stays, for the warning and the permissions.
+            if updateProblem == .writeFailed { updateProblem = nil }
+        }
+    }
+
+    func retry() {
+        applyLists()
+        // Without access, the toggle would only say that it worked.
+        if failedToggle, updateProblem == nil { setShowingEverything(!isShowingEverything) }
+    }
+}
+
+extension MenuBarSwitches {
+    /// The lists stay intact. On relaunch there's no active pick, so the lists hide the icon again.
+    func showForPick(_ id: String) -> Bool {
+        endPick()
+        switchesChanged()
+        guard group(of: id) == .hidden, isAllowed[id] != nil, updateProblem == nil else { return false }
+        failedToggle = false
+        picked = id
+        pressIsPending = true
+        applyLists()
+        guard updateProblem == nil, isAllowed[id] == true, picked == id else {
+            endPick()
+            return false
+        }
+        return true
+    }
+
+    func endPick() {
+        guard picked != nil else { return }
+        switchesChanged()
+        clearPick()
+        applyWithRetry()
+    }
+
+    func clearPick() {
+        picked = nil
+        matches = conditions.matches(showRules, keeping: matches, now: .now)
+        dismissed.formIntersection(matches.keys)
+    }
+
+    /// - Returns: False if a write failed, and the retry didn't make up for it, also when it couldn't read.
+    @discardableResult
+    func applyWithRetry(afterFailedWrite failed: Bool = false) -> Bool {
+        applyLists()
+        guard failed || updateProblem == .writeFailed else { return true }
+        // Another writer can overwrite a whole batch of switches.
+        if updateProblem == .writeFailed { applyLists() }
+        return updateProblem == nil
+    }
+}
