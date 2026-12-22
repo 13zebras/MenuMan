@@ -38,17 +38,19 @@ public final class MenuBarSwitches {
     private var failedToggle = false
 
     private(set) var picked: String?
+    /// From a pick until its menu is open. Until the press is over, the other icons keep their places.
+    var pressIsPending = false
     public private(set) var isShowingEverything = false
 
-    public private(set) var showRules: [String: ShowRules] {
+    public internal(set) var showRules: [String: ShowRules] {
         didSet {
             defaults.set(showRules.isEmpty ? nil : try? JSONEncoder().encode(showRules), forKey: Keys.rules)
         }
     }
 
-    @ObservationIgnored private var conditions = RuleConditions()
-    private var matches: [String: ShowReason] = [:]
-    private var dismissed: Set<String> = []
+    @ObservationIgnored var conditions = RuleConditions()
+    var matches: [String: ShowReason] = [:]
+    var dismissed: Set<String> = []
 
     /// Pending moves to Visible survive a quit, even for apps MenuMan never hid.
     private var waitingToShow: Set<String> {
@@ -73,6 +75,9 @@ public final class MenuBarSwitches {
             defaults.set(toTurnOff.sorted(), forKey: Keys.toTurnOff)
         }
     }
+
+    /// Switches that MenuMan wrote without a read to check them. Their next values are no outside change.
+    private var unchecked: Set<String> = []
 
     private enum Keys {
         static let rules = "showRules"
@@ -176,7 +181,7 @@ extension MenuBarSwitches {
     /// Applies the lists and watches for outside changes after launch, wake, or a new folder grant.
     public func applyLists() {
         store.watch { [weak self] in self?.switchesChanged() }
-        update { apps in applyVisibility(in: &apps) }
+        update { apps in try applyVisibility(in: &apps) }
         // Something else may have changed a switch during the update.
         if updateProblem == nil { switchesChanged() }
     }
@@ -209,6 +214,7 @@ extension MenuBarSwitches {
         guard group(of: id) == .hidden, isAllowed[id] != nil, updateProblem == nil else { return false }
         failedToggle = false
         picked = id
+        pressIsPending = true
         applyLists()
         guard updateProblem == nil, isAllowed[id] == true, picked == id else {
             endPick()
@@ -230,7 +236,7 @@ extension MenuBarSwitches {
         dismissed.formIntersection(matches.keys)
     }
 
-    private func applyWithRetry() {
+    func applyWithRetry() {
         applyLists()
         // Another writer can overwrite a whole batch of switches.
         if updateProblem == .writeFailed { applyLists() }
@@ -261,10 +267,14 @@ extension MenuBarSwitches {
         return updateProblem == nil
     }
 
-    private func switchesChanged() {
+    func switchesChanged() {
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
         if updateProblem == nil || updateProblem == .writeFailed,
-           let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed { return }
+           let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed
+        {
+            unchecked = []
+            return
+        }
         update { apps in
             // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
             hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
@@ -273,7 +283,7 @@ extension MenuBarSwitches {
                 if apps.isAllowed[picked] == false { toTurnOn.remove(picked) }
                 clearPick()
             }
-            applyVisibility(in: &apps)
+            try applyVisibility(in: &apps)
         }
     }
 
@@ -281,7 +291,8 @@ extension MenuBarSwitches {
         isShowingEverything || id == picked || (matches[id] != nil && !dismissed.contains(id) && hidden.contains(id))
     }
 
-    private func applyVisibility(in apps: inout TrackedApps) {
+    private func applyVisibility(in apps: inout TrackedApps) throws {
+        let recorded = (toTurnOn, toTurnOff)
         let listed = Set(hidden + alwaysHidden)
         for id in toTurnOn.union(waitingToShow).subtracting(listed) {
             apps.setAllowed(true, for: id)
@@ -301,15 +312,21 @@ extension MenuBarSwitches {
             apps.setAllowed(show, for: id)
         }
         // Save before the switches change, so a crash can't lose the original state.
-        defaults.synchronize()
+        guard defaults.synchronize() || recorded == (toTurnOn, toTurnOff) else {
+            // What is not saved must not look saved to a later attempt.
+            (toTurnOn, toTurnOff) = recorded
+            throw SwitchProblem.writeFailed
+        }
     }
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
-    private func update(_ change: (inout TrackedApps) -> Void) {
+    private func update(_ change: (inout TrackedApps) throws -> Void) {
         do {
             var apps = try TrackedApps(data: store.read())
             let before = apps.isAllowed
-            change(&apps)
+            for id in unchecked { isAllowed[id] = before[id] }
+            unchecked = []
+            try change(&apps)
             isAllowed = before
             let wanted = apps.isAllowed
             guard wanted != before else {
@@ -318,9 +335,17 @@ extension MenuBarSwitches {
                 return
             }
             let saved = Result { try store.write(apps.data()) }
-            let now = try TrackedApps(data: store.read()).isAllowed
-            forgetRestored(now)
             let changed = wanted.filter { before[$0.key] != $0.value }
+            let now: [String: Bool]
+            do {
+                now = try TrackedApps(data: store.read()).isAllowed
+            } catch {
+                unchecked = Set(changed.keys)
+                // A write that failed says more than its check.
+                try saved.get()
+                throw error
+            }
+            forgetRestored(now)
             // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.
             isAllowed = wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
             try saved.get()
@@ -344,44 +369,6 @@ extension MenuBarSwitches {
 }
 
 public extension MenuBarSwitches {
-    func setRules(_ rules: ShowRules, for id: String) {
-        guard hidden.contains(id) else { return }
-        showRules[id] = rules == ShowRules() ? nil : rules
-        updateRules(conditions)
-    }
-
-    func showReason(for id: String) -> ShowReason? {
-        guard !isShowingEverything, picked != id, !dismissed.contains(id), isAllowed[id] == true else { return nil }
-        return matches[id]
-    }
-
-    func updateRules(_ conditions: RuleConditions, now: Date = .now, resuming: Bool = false) {
-        self.conditions = conditions
-        let next = conditions.matches(showRules, keeping: matches, now: now)
-        // Moving another icon can shift the target of the press. Only expire dismissals until the pick ends.
-        if picked != nil {
-            for id in dismissed where next[id] == nil { matches[id] = nil }
-            dismissed.formIntersection(next.keys)
-            return
-        }
-        dismissed.formIntersection(next.keys)
-        if resuming {
-            matches = next
-            applyWithRetry()
-            return
-        }
-        let continuing = matches.filter { next[$0.key] != nil }
-        guard continuing.count != matches.count || continuing.count != next.count else {
-            if matches != next { matches = next }
-            return
-        }
-        // End old reveals before reading outside changes. A pending switch-on can remove an app from Hidden.
-        matches = continuing
-        switchesChanged()
-        matches = next.filter { hidden.contains($0.key) }
-        applyWithRetry()
-    }
-
     /// Replaces both lists at once, for an import. An app that leaves them is turned on, as a move to Visible does.
     func setLists(
         hidden newHidden: [String], alwaysHidden newAlwaysHidden: [String], rules: [String: ShowRules] = [:],

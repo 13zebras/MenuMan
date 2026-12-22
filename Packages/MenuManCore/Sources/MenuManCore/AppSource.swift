@@ -20,7 +20,10 @@ public enum IconEvent: Sendable {
     /// The icon is found. The press is sent only after `allow` is called, so that nothing can cancel the pick between.
     case pressing(pid_t, allow: @MainActor () -> Void = {})
     case accepted
+    /// A menu. A click elsewhere closes it, also when `closed` never comes.
     case opened
+    /// A window or a popover. It can stay open under a click elsewhere.
+    case openedWindow
     case closed
 }
 
@@ -268,6 +271,6 @@ private final class IconObserver {
         default: return
         }
         opened = element
-        events.yield(.opened)
+        events.yield(name == kAXMenuOpenedNotification ? .opened : .openedWindow)
     }
 }

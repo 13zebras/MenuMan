@@ -45,6 +45,7 @@ public final class MenuBarApps {
     private var phase = Phase.waiting
     private var barDismissed = false
     private var manualItemOpen = false
+    private var menuIsOpen = false
     /// Set when the press is allowed. Until then, a bar that closes ends the pick.
     private var owner: pid_t?
 
@@ -145,7 +146,8 @@ public final class MenuBarApps {
             phase = .accepted
             pickTimeout?.cancel()
             pickTimeout = Task { await allowManualClick(app) }
-        case .opened:
+        case .opened, .openedWindow:
+            if case .opened = event { menuIsOpen = true }
             if phase == .manual {
                 manualItemOpen = true
                 pickMessage = nil
@@ -153,6 +155,8 @@ public final class MenuBarApps {
                 pickTimeout?.cancel()
                 phase = .opened
             }
+            // The press is over, so the icons of other apps may move again.
+            switches.pickOpened()
             if !barDismissed { onOpen() }
         case .closed:
             if phase == .manual {
@@ -228,6 +232,12 @@ public final class MenuBarApps {
         pickMessage = nil
     }
 
+    /// A click that opens the bar has closed a picked menu that was still open, also when that closing is never
+    /// reported. A window can stay open under the click, and the shortcut opens the bar beside a menu.
+    public func barOpened(byClick: Bool) {
+        if byClick, phase == .opened, menuIsOpen { cancelPick() }
+    }
+
     /// Ends a pick whose icon isn't pressed yet, as when the bar closes or opens another entry.
     /// After the press, the icon stays for its menu. Its closing, a timeout, or the app's exit then ends the pick.
     public func cancelPendingPick() {
@@ -245,6 +255,7 @@ public final class MenuBarApps {
         phase = .waiting
         barDismissed = false
         manualItemOpen = false
+        menuIsOpen = false
         owner = nil
         pickMessage = nil
     }
