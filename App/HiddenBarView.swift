@@ -30,11 +30,14 @@ struct HiddenBarView: View, Equatable {
     let bar: HiddenBar
     /// The entry that the keyboard has chosen.
     var selection: Int?
+    /// How many arrow keys the bar got. One at either end of the row changes no selection.
+    var arrowPresses = 0
     @State private var hoveredID: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        (lhs.entries, lhs.style, lhs.spacing, lhs.message, lhs.bar, lhs.selection)
-            == (rhs.entries, rhs.style, rhs.spacing, rhs.message, rhs.bar, rhs.selection)
+        (lhs.entries, lhs.style, lhs.spacing, lhs.message, lhs.bar) == (
+            rhs.entries, rhs.style, rhs.spacing, rhs.message, rhs.bar,
+        ) && (lhs.selection, lhs.arrowPresses) == (rhs.selection, rhs.arrowPresses)
     }
 
     var body: some View {
@@ -71,6 +74,8 @@ struct HiddenBarView: View, Equatable {
         .onChange(of: selection) {
             if selection != nil { hoveredID = nil }
         }
+        // The label names what was chosen last, by the pointer or by a key.
+        .onChange(of: arrowPresses) { hoveredID = nil }
     }
 
     @ViewBuilder private var items: some View {

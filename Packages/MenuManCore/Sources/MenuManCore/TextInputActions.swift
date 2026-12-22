@@ -2,10 +2,10 @@ import AppKit
 import ApplicationServices
 import os
 
+private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "textInput")
+
 /// Emoji & Symbols, for the app that has the keyboard. Selecting its input source shows nothing on macOS 27.3.
 public enum EmojiPicker {
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "textInput")
-
     /// The app that gets the emoji. Read it when the entry is picked, before the bar closes.
     @MainActor public static var target: pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -60,7 +60,9 @@ public enum EmojiPicker {
 
 public enum KeyboardViewer {
     /// Apple's input menu uses this private controller. Selecting the palette through TIS can succeed
-    /// without showing a window after login. Check the state first so a second pick never hides it.
+    /// without showing a window after login. Check the state first so a second choice never hides it.
+    /// - Returns: False if the viewer is off afterwards, or minimized. Only a click on the minimized viewer brings
+    ///   it back: it ignores Accessibility, a click sent to its process, and being turned off and on.
     @MainActor
     public static func open() -> Bool {
         let bundle = Bundle(path: "/System/Library/PrivateFrameworks/TextInputMenuUI.framework")
@@ -69,8 +71,30 @@ public enum KeyboardViewer {
               controller.responds(to: NSSelectorFromString("isEnabled")),
               controller.responds(to: toggle),
               let enabled = (controller as AnyObject).value(forKey: "isEnabled") as? Bool else { return false }
-        if !enabled { _ = controller.perform(toggle) }
-        return true
+        if enabled {
+            guard isMinimized else { return true }
+            log.notice("Keyboard Viewer: it is minimized")
+            return false
+        }
+        _ = controller.perform(toggle)
+        // shortcut: this trusts the controller, upgrade to a look for the window if the viewer can stay away.
+        let isOn = (controller as AnyObject).value(forKey: "isEnabled") as? Bool == true
+        if !isOn { log.notice("Keyboard Viewer: the toggle left it off") }
+        return isOn
+    }
+
+    /// The minimized viewer is one button, without the buttons of the title bar.
+    private static var isMinimized: Bool {
+        let helper = "com.apple.inputmethod.AssistiveControl"
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: helper).first?.processIdentifier,
+              let windows = WorkspaceApps.value(of: kAXChildrenAttribute, in: AXUIElementCreateApplication(pid))
+              as? [AXUIElement],
+              let panel = windows.first(where: {
+                  WorkspaceApps.value(of: kAXIdentifierAttribute, in: $0) as? String == "Assistive Control Panel"
+              }),
+              let parts = WorkspaceApps.value(of: kAXChildrenAttribute, in: panel) as? [AXUIElement]
+        else { return false }
+        return !parts.contains { WorkspaceApps.value(of: kAXRoleAttribute, in: $0) as? String == kAXButtonRole }
     }
 }
 

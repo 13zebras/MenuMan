@@ -330,9 +330,10 @@ public final class MenuBarApps {
             log.notice("""
             Menu bar apps: \(LogDetail.text(bundleIDs), privacy: .public), \
             new: \(LogDetail.text(new), privacy: .public), \
-            read with Accessibility: \(LogDetail.text(found), privacy: .public), access: \(self.hasAccessibility), \
-            Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)
+            read with Accessibility: \(LogDetail.text(found), privacy: .public), access: \(self.hasAccessibility)
             """)
+            // It tells that the user runs Little Snitch.
+            if LogDetail.namesApps { log.notice("Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)") }
         }
     }
 }

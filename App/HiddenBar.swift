@@ -94,6 +94,7 @@ final class HiddenBar: NSObject {
                 view.selection = keys != nil ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
                 ) : nil
+                view.arrowPresses = content?.rootView.arrowPresses ?? 0
                 if content?.rootView != view { display(view, placement: placement, centeredAt: anchorX) }
                 // The bar can open, grow, or come back in front under a pointer that doesn't move.
                 pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
@@ -330,6 +331,7 @@ extension HiddenBar {
             content?.rootView.selection = HiddenBarSelection.index(
                 after: view.selection, step: step, count: view.entries.count,
             )
+            content?.rootView.arrowPresses += 1
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if let index = view.selection, view.entries.indices.contains(index) { pick(view.entries[index]) }
         case kVK_Escape: close()
