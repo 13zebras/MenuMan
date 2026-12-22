@@ -30,6 +30,8 @@ final class HiddenBar: NSObject {
     /// The bar takes the keyboard only after the shortcut, and gives it up at a pick, so Escape reaches it this way.
     private lazy var escape = GlobalShortcut { [weak self] in self?.close() }
     private var ownMenuIsOpen = false
+    /// What a bar with the keys had when it gave them up for a press: its selection, and the app in front.
+    private var handedOver: (selection: Int?, front: pid_t?)?
 
     var isVisible: Bool { updates != nil }
 
@@ -85,13 +87,14 @@ final class HiddenBar: NSObject {
                 )
             }
             // The state of the pick is read only so that Escape and the time follow it.
-            for await (var view, closing, _, _) in states {
+            for await (var view, closing, picking, _) in states {
                 guard !Task.isCancelled else { return }
                 // A change in Settings works at once, also for a bar that is open.
                 if closing != self.closing {
                     self.closing = closing
                     watchClicks(closing.onClickElsewhere)
                 }
+                takeBackKeyboard(afterFailedPick: !picking && view.message != nil)
                 updateEscape()
                 // After the shortcut, the first entry is chosen, so that Return opens it at once.
                 view.selection = keys != nil ? HiddenBarSelection.index(
@@ -171,19 +174,39 @@ final class HiddenBar: NSObject {
     }
 
     func pick(_ entry: HiddenBarEntry) {
+        handedOver = nil
         switch entry {
         case let .app(app):
             apps?.pick(app) { [weak self] in
                 guard let self else { return }
                 // The picked app's menu can be open a quarter of a second before MenuMan hears of it.
                 updateEscape()
+                if keys != nil {
+                    handedOver = (
+                        content?.rootView.selection,
+                        NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                    )
+                }
                 handOverKeyboard()
             } onOpen: { [weak self] in
-                guard let self, closing.onPick else { return }
-                close()
+                guard let self else { return }
+                handedOver = nil
+                if closing.onPick { close() }
             }
         case .textInput: openTextInputMenu()
         }
+    }
+
+    /// A press that failed opened no menu that takes the keys. The bar that gave them up for it gets them back with
+    /// its selection, unless the user has gone to another app or menu since.
+    private func takeBackKeyboard(afterFailedPick failed: Bool) {
+        guard failed, let handedOver else { return }
+        self.handedOver = nil
+        guard keys == nil, textInputMenu == nil, !ownMenuIsOpen,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == handedOver.front else { return }
+        watchKeys()
+        panel.makeKey()
+        content?.rootView.selection = handedOver.selection
     }
 
     /// Releases the panel's keyboard focus before a menu takes it.
@@ -231,6 +254,7 @@ final class HiddenBar: NSObject {
 
     @objc func close() {
         textInputMenu?.cancelTracking()
+        handedOver = nil
         apps?.barClosed()
         apps = nil
         updates?.cancel()
@@ -243,7 +267,10 @@ final class HiddenBar: NSObject {
         content?.view.removeFromSuperview()
         content = nil
     }
+}
 
+/// The clicks and the keys that the bar watches.
+extension HiddenBar {
     /// The global monitor can see mouse-down before the status item gets the click. Its window's frame
     /// doesn't cover copies on other displays, so match the two halves of the click by number.
     func dismissedByClick(_ mouseUp: NSEvent) -> Bool {
