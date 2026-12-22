@@ -183,7 +183,8 @@ extension MenuBarSwitches {
         if show { switchesChanged() }
         isShowingEverything = show
         if !show { switchesChanged() }
-        if !applyWithRetry() {
+        // On the way out, the call above can already have tried the hide, and failed.
+        if !applyWithRetry(afterFailedWrite: !show && updateProblem == .writeFailed) {
             isShowingEverything = !show
             failedToggle = true
             // A write that worked in part leaves switches of both modes.
@@ -231,11 +232,11 @@ extension MenuBarSwitches {
 
     /// - Returns: False if a write failed, and the retry didn't make up for it, also when it couldn't read.
     @discardableResult
-    func applyWithRetry() -> Bool {
+    func applyWithRetry(afterFailedWrite failed: Bool = false) -> Bool {
         applyLists()
-        guard updateProblem == .writeFailed else { return true }
+        guard failed || updateProblem == .writeFailed else { return true }
         // Another writer can overwrite a whole batch of switches.
-        applyLists()
+        if updateProblem == .writeFailed { applyLists() }
         return updateProblem == nil
     }
 

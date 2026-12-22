@@ -196,26 +196,32 @@ final class SwitchSafetyTests {
         try install.expectStored(caffeine: true, timer: timerOn)
     }
 
-    @Test
-    func `a toggle rolls back after a write that failed, also when no read works after it`() throws {
+    /// - Parameter show: False adds a change elsewhere that isn't reported yet. The toggle then tries the hide already
+    ///   while it takes that change in.
+    @Test(arguments: [true, false])
+    func `a toggle rolls back after a write that failed, also when no read works after it`(show: Bool) throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         switches.move(caffeine, to: .hidden)
+        if !show {
+            switches.setShowingEverything(true)
+            store.data = fixture(timer: false)
+        }
         store.writeProblem = .writeFailed
         // The read that checks the write fails, and so does the read of the retry.
         store.afterWrite = { store.problem = .unreadable }
-        switches.setShowingEverything(true)
-        #expect(!switches.isShowingEverything)
+        switches.setShowingEverything(show)
+        #expect(switches.isShowingEverything == !show)
         #expect(switches.problem == .unreadable)
-        try install.expectStored(caffeine: false, timer: true)
+        try install.expectStored(caffeine: !show, timer: show)
 
         store.problem = nil
         store.writeProblem = nil
         store.reportChange()
         #expect(switches.problem == .writeFailed, "The toggle still needs Try Again")
-        try install.expectStored(caffeine: false, timer: true)
+        try install.expectStored(caffeine: !show, timer: show)
         switches.retry()
-        #expect(switches.isShowingEverything && switches.problem == nil)
-        try install.expectStored(caffeine: true, timer: true)
+        #expect(switches.isShowingEverything == show && switches.problem == nil)
+        try install.expectStored(caffeine: show, timer: show)
     }
 
     @Test(arguments: [true, false])
