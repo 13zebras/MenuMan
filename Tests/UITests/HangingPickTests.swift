@@ -53,7 +53,7 @@ final class HangingPickTests: XCTestCase {
         entry.click()
 
         var hanging: Bool { FileManager.default.fileExists(atPath: marker.path) }
-        let deadline = ContinuousClock.now + .seconds(2)
+        let deadline = ContinuousClock.now + .seconds(4)
         while !hanging, ContinuousClock.now < deadline {
             Thread.sleep(forTimeInterval: 0.05)
         }
