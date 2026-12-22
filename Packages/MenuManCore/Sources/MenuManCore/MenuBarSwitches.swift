@@ -34,8 +34,9 @@ public final class MenuBarSwitches {
     public var problem: SwitchProblem? { updateProblem ?? (failedToggle ? .writeFailed : nil) }
     var updateProblem: SwitchProblem?
     var failedToggle = false
-    /// A toggle that rolled back can have changed some switches. The next report puts them back.
-    var halfToggled = false
+    /// Set while the switches can differ from the lists for a reason that is no decision of the user: after sleep, a
+    /// toggle that rolled back, and a write with an unknown result. Until a read shows the lists applied, they win.
+    var listsWin = false
     /// Whether the last write worked, but the read that checks it failed. `isAllowed` then holds what was written.
     var unchecked = false
 
@@ -197,12 +198,11 @@ extension MenuBarSwitches {
 
     func switchesChanged() {
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
-        if !halfToggled, updateProblem == nil || updateProblem == .writeFailed,
+        if !listsWin, updateProblem == nil || updateProblem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed
         { return }
-        halfToggled = false
         update { apps in
-            takeOutsideChanges(from: apps.isAllowed)
+            if !listsWin { takeOutsideChanges(from: apps.isAllowed) }
             try applyVisibility(in: &apps)
         }
     }
@@ -257,7 +257,7 @@ extension MenuBarSwitches {
             var apps = try TrackedApps(data: data)
             var before = apps.isAllowed
             // Whatever reads first, the lists must not undo an outside change to a switch written without a check.
-            if unchecked { takeOutsideChanges(from: before) }
+            if unchecked, !listsWin { takeOutsideChanges(from: before) }
             unchecked = false
             let recorded = (toTurnOn, toTurnOff)
             try change(&apps)
@@ -277,6 +277,7 @@ extension MenuBarSwitches {
             let wanted = apps.isAllowed
             guard wanted != before else {
                 forgetRestored(before)
+                listsWin = false
                 updateProblem = nil
                 return
             }
@@ -285,13 +286,17 @@ extension MenuBarSwitches {
             do {
                 now = try TrackedApps(data: store.read()).isAllowed
             } catch {
-                // A write that failed says more than its check: it is tried again, and a toggle rolls back.
+                // Whatever a write that failed did to a switch, the user didn't do it.
+                if case .failure = saved { listsWin = true }
+                // That failure says more than its check: the write is tried again, and a toggle rolls back.
                 try saved.get()
                 // An outside change is now one that differs from what was written.
                 isAllowed = wanted
                 unchecked = true
                 throw error
             }
+            // `isAllowed` now holds what the write did. Trying again after one without effect would never end.
+            listsWin = false
             let changed = wanted.filter { before[$0.key] != $0.value }
             forgetRestored(now)
             // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.

@@ -20,8 +20,8 @@ public extension MenuBarSwitches {
     func pause() {
         endPick()
         store.stopWatching()
-        // What changes during the sleep is no decision of the user, also after a write without a check.
-        unchecked = false
+        // What changes during the sleep is no decision of the user.
+        listsWin = true
     }
 
     func group(of bundleID: String) -> Group {

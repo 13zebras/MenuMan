@@ -32,9 +32,11 @@ final class SwitchSafetyTests {
         try #require(LostSaves(suiteName: folder.appending(path: "defaults").path))
     }
 
-    /// - Parameter unchecked: Whether the read that checks the last hide before the sleep fails.
-    @Test(arguments: [false, true])
-    func `the lists win after sleep`(unchecked: Bool) throws {
+    /// - Parameters:
+    ///   - unchecked: Whether the read that checks the last hide before the sleep fails.
+    ///   - lateRead: Whether the read at the wake fails, so that the first read that works follows a report.
+    @Test(arguments: [false, true], [false, true])
+    func `the lists win after sleep`(unchecked: Bool, lateRead: Bool) throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         switches.move(caffeine, to: .hidden)
         var rule = ShowRules()
@@ -47,10 +49,15 @@ final class SwitchSafetyTests {
             #expect(switches.problem == .unreadable)
         }
         switches.pause()
-        store.problem = nil
         // macOS turns the switch on during the sleep.
-        store.changeOutside(fixture())
-        switches.applyLists()
+        store.data = fixture()
+        if lateRead {
+            store.problem = .unreadable
+            switches.applyLists()
+            #expect(switches.problem == .unreadable)
+        }
+        store.problem = nil
+        if lateRead { store.reportChange() } else { switches.applyLists() }
         try install.expectStored(caffeine: false, timer: true)
         #expect(switches.hidden == [caffeine])
         #expect(switches.showRules == [caffeine: rule])
@@ -202,23 +209,31 @@ final class SwitchSafetyTests {
     func `a toggle rolls back after a write that failed, also when no read works after it`(show: Bool) throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         switches.move(caffeine, to: .hidden)
+        var rule = ShowRules()
+        rule.frontmost = true
+        switches.setRules(rule, for: caffeine)
         if !show {
             switches.setShowingEverything(true)
             store.data = fixture(timer: false)
         }
         store.writeProblem = .writeFailed
         // The read that checks the write fails, and so does the read of the retry.
-        store.afterWrite = { store.problem = .unreadable }
+        store.afterWrite = {
+            // The reveal turns the switch on all the same.
+            if show { store.data = fixture() }
+            store.problem = .unreadable
+        }
         switches.setShowingEverything(show)
         #expect(switches.isShowingEverything == !show)
         #expect(switches.problem == .unreadable)
-        try install.expectStored(caffeine: !show, timer: show)
+        try install.expectStored(caffeine: true, timer: show)
 
         store.problem = nil
         store.writeProblem = nil
         store.reportChange()
         #expect(switches.problem == .writeFailed, "The toggle still needs Try Again")
         try install.expectStored(caffeine: !show, timer: show)
+        #expect(switches.hidden == [caffeine] && switches.showRules == [caffeine: rule])
         switches.retry()
         #expect(switches.isShowingEverything == show && switches.problem == nil)
         try install.expectStored(caffeine: show, timer: show)
