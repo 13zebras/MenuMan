@@ -14,6 +14,14 @@ extension MenuBarSwitches {
 }
 
 public extension MenuBarSwitches {
+    enum Group: CaseIterable, Sendable { case visible, hidden, alwaysHidden }
+
+    /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
+    func pause() {
+        endPick()
+        store.stopWatching()
+    }
+
     func group(of bundleID: String) -> Group {
         if hidden.contains(bundleID) { return .hidden }
         return alwaysHidden.contains(bundleID) ? .alwaysHidden : .visible

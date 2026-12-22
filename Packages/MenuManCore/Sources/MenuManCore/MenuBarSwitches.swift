@@ -6,8 +6,6 @@ import os
 @MainActor
 @Observable
 public final class MenuBarSwitches {
-    public enum Group: CaseIterable, Sendable { case visible, hidden, alwaysHidden }
-
     /// Whether each app's switch is on, by bundle ID. Holds every app that macOS tracks.
     public private(set) var isAllowed: [String: Bool] = [:]
     /// Bundle IDs, in the order of the hidden bar.
@@ -38,6 +36,8 @@ public final class MenuBarSwitches {
     private var failedToggle = false
     /// A toggle that rolled back can have changed some switches. The next report puts them back.
     private var halfToggled = false
+    /// Whether the last write worked, but the read that checks it failed. `isAllowed` then holds what was written.
+    private var unchecked = false
 
     private(set) var picked: String?
     /// From a pick until its menu is open. Until the press is over, the other icons keep their places.
@@ -183,14 +183,14 @@ extension MenuBarSwitches {
         if show { switchesChanged() }
         isShowingEverything = show
         if !show { switchesChanged() }
-        applyWithRetry()
-        if updateProblem == .writeFailed {
+        if !applyWithRetry() {
             isShowingEverything = !show
             failedToggle = true
             // A write that worked in part leaves switches of both modes.
             applyLists()
             halfToggled = updateProblem != nil
-            updateProblem = nil
+            // A problem with reading stays, for the warning and the permissions.
+            if updateProblem == .writeFailed { updateProblem = nil }
         }
     }
 
@@ -229,16 +229,14 @@ extension MenuBarSwitches {
         dismissed.formIntersection(matches.keys)
     }
 
-    func applyWithRetry() {
+    /// - Returns: False if a write failed, and the retry didn't make up for it, also when it couldn't read.
+    @discardableResult
+    func applyWithRetry() -> Bool {
         applyLists()
+        guard updateProblem == .writeFailed else { return true }
         // Another writer can overwrite a whole batch of switches.
-        if updateProblem == .writeFailed { applyLists() }
-    }
-
-    /// Stops noticing outside changes until `applyLists()`. For sleep, so that the lists win after it.
-    public func pause() {
-        endPick()
-        store.stopWatching()
+        applyLists()
+        return updateProblem == nil
     }
 
     /// Undoes MenuMan's switch changes, and keeps the lists for the next launch. For quitting.
@@ -267,14 +265,18 @@ extension MenuBarSwitches {
         { return }
         halfToggled = false
         update { apps in
-            // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
-            hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || apps.isAllowed[$0] != true }
-            if let picked, apps.isAllowed[picked] != true {
-                // Respect an outside switch-off, even when we quit.
-                if apps.isAllowed[picked] == false { toTurnOn.remove(picked) }
-                clearPick()
-            }
+            takeOutsideChanges(from: apps.isAllowed)
             try applyVisibility(in: &apps)
+        }
+    }
+
+    private func takeOutsideChanges(from current: [String: Bool]) {
+        // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
+        hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || current[$0] != true }
+        if let picked, current[picked] != true {
+            // Respect an outside switch-off, even when we quit.
+            if current[picked] == false { toTurnOn.remove(picked) }
+            clearPick()
         }
     }
 
@@ -317,6 +319,9 @@ extension MenuBarSwitches {
             var data = try store.read()
             var apps = try TrackedApps(data: data)
             var before = apps.isAllowed
+            // Whatever reads first, the lists must not undo an outside change to a switch written without a check.
+            if unchecked { takeOutsideChanges(from: before) }
+            unchecked = false
             let recorded = (toTurnOn, toTurnOff)
             try change(&apps)
             // A write replaces the records of every app. One made from an old read would undo what macOS did since.
@@ -339,10 +344,17 @@ extension MenuBarSwitches {
                 return
             }
             let saved = Result { try store.write(apps.data()) }
-            // If the check below can't read, an outside change is one that differs from what was written. The
-            // problem of that read keeps `switchesChanged` from skipping the comparison.
-            if case .success = saved { isAllowed = wanted }
-            let now = try TrackedApps(data: store.read()).isAllowed
+            let now: [String: Bool]
+            do {
+                now = try TrackedApps(data: store.read()).isAllowed
+            } catch {
+                // A write that failed says more than its check: it is tried again, and a toggle rolls back.
+                try saved.get()
+                // An outside change is now one that differs from what was written.
+                isAllowed = wanted
+                unchecked = true
+                throw error
+            }
             let changed = wanted.filter { before[$0.key] != $0.value }
             forgetRestored(now)
             // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.

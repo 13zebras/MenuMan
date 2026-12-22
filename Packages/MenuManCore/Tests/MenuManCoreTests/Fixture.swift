@@ -53,7 +53,7 @@ final class FakeStore: SwitchStore {
     var writeProblem: SwitchProblem?
     var ignoresWrites = false
     var writes = 0
-    /// Runs once, between a write and the read that checks it.
+    /// Runs once, between a write and the read that checks it, also when that write fails.
     var afterWrite: (() -> Void)?
     /// Runs after the next read, for a change that MenuMan's read just missed. It stays if it returns true.
     var afterRead: (() -> Bool)?
@@ -72,13 +72,15 @@ final class FakeStore: SwitchStore {
     }
 
     func write(_ data: Data) throws {
+        defer {
+            // It may set the next one.
+            let hook = afterWrite
+            afterWrite = nil
+            hook?()
+        }
         if let problem = problem ?? writeProblem { throw problem }
         writes += 1
         if !ignoresWrites { self.data = data }
-        // It may set the next one.
-        let hook = afterWrite
-        afterWrite = nil
-        hook?()
     }
 
     func watch(onChange: @escaping @MainActor () -> Void) {
