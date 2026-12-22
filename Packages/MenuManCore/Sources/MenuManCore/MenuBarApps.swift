@@ -15,7 +15,8 @@ public struct MenuBarApp: Identifiable, Equatable, Sendable {
     public let isRunning: Bool
     /// Whether it appeared after MenuMan's first complete list, and hasn't been sorted since.
     public let isNew: Bool
-    /// Whether it runs in Hidden or Always Hidden, and macOS has no switch for it yet. Its icon stays until then.
+    /// Whether it runs in Hidden or Always Hidden, and macOS has no switch for it yet. An icon that it has stays
+    /// until then.
     public let isWaitingForSwitch: Bool
 
     public var isInstalled: Bool { url != nil }

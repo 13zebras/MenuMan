@@ -334,7 +334,9 @@ private struct AppLists: View {
                 if off { Text(offLabel).font(.caption).foregroundStyle(.secondary) }
                 if app.isWaitingForSwitch {
                     Text(waiting).font(.caption).foregroundStyle(.secondary)
-                        .help("macOS has no switch for \(app.name) yet. Its icon stays in the menu bar until then.")
+                        // It may have no icon at all, as an app from an imported file.
+                        .help("macOS has no switch for \(app.name) yet. \(MenuManApp.name) can hide its icon once "
+                            + "there is one.")
                 }
                 if !app.isInstalled { Text("Not installed").font(.caption).foregroundStyle(.secondary) }
             }
