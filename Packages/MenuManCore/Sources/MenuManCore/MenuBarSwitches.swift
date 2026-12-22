@@ -316,14 +316,17 @@ extension MenuBarSwitches {
                 unchecked = true
                 throw error
             }
-            // `isAllowed` now holds what the write did. Trying again after one without effect would never end.
-            listsWin = false
             let changed = wanted.filter { before[$0.key] != $0.value }
+            let applied = changed.allSatisfy { now[$0.key] == $0.value }
             forgetRestored(now)
-            // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.
-            isAllowed = wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
+            // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it, as
+            // the user's decision. While the lists win, it is none.
+            isAllowed = listsWin ? now : wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
+            // They win until every switch is as they want it. Trying again after a write without effect would never
+            // end.
+            if !applied || now == wanted { listsWin = false }
             try saved.get()
-            guard changed.allSatisfy({ now[$0.key] == $0.value }) else { throw SwitchProblem.writeFailed }
+            guard applied else { throw SwitchProblem.writeFailed }
             log.notice("Switches changed: \(changed, privacy: .public)")
             updateProblem = nil
         } catch {
