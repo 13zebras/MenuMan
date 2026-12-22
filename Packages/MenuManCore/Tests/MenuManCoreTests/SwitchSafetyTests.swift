@@ -55,18 +55,26 @@ final class SwitchSafetyTests {
         try install.expectStored(caffeine: true, timer: true)
     }
 
-    @Test
-    func `a switch turned on elsewhere after an unchecked hide still makes the app visible`() throws {
+    @Test(arguments: [true, false])
+    func `after a hide that couldn't be checked, only a switch turned on elsewhere makes the app visible`(
+        turnedOn: Bool,
+    ) throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches
         install.store.afterWrite = { [store = install.store] in store.problem = .unreadable }
         switches.move(caffeine, to: .hidden)
         try install.expectStored(caffeine: false, timer: true)
-        install.store.problem = nil
-        install.store.reportChange()
-        #expect(switches.hidden == [caffeine])
+        #expect(switches.problem == .unreadable)
 
-        install.store.changeOutside(fixture())
-        #expect(switches.group(of: caffeine) == .visible)
+        install.store.problem = nil
+        // The first read that works is the one for this change.
+        if turnedOn {
+            install.store.changeOutside(fixture())
+        } else {
+            install.store.reportChange()
+        }
+        #expect(switches.group(of: caffeine) == (turnedOn ? .visible : .hidden))
+        #expect(switches.problem == nil)
+        try install.expectStored(caffeine: turnedOn, timer: true)
     }
 
     @Test(arguments: [true, false], [true, false])

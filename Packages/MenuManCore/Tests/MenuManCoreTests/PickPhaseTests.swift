@@ -245,4 +245,45 @@ extension MenuBarAppsTests {
         #expect(closedBar)
         #expect(switches.isAllowed[caffeine] == false)
     }
+
+    /// No closing is reported for what the user opened by hand. Only a menu closes under a click on MenuMan's icon.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func `a click that opens the bar ends a menu opened by hand, and keeps a window opened after it`(
+        window: Bool,
+    ) async {
+        let (apps, switches) = await hideCaffeine()
+        let events = source.events.continuation
+        var timeout: Task<Void, Never>?
+        apps.sleepForPick = { delay in
+            if delay == .seconds(4) { return try await Task.sleep(for: delay) }
+            guard delay == .seconds(10) else { return }
+            timeout = apps.pickTimeout
+            // In the order of this list, each event after the pick has handled the one before.
+            for (event, open) in [(IconEvent.opened, true)] +
+                (window ? [(.closed, false), (.openedWindow, true)] : [])
+            {
+                events.yield(event)
+                while apps.pickedMenuMayBeOpen != open {
+                    await Task.yield()
+                }
+            }
+            apps.barOpened(byClick: true)
+        }
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        apps.pick(apps.hidden[0]) { apps.barClosed() }
+        while timeout == nil {
+            await Task.yield()
+        }
+        // The 10 seconds end.
+        await timeout?.value
+        #expect(apps.pickedMenuMayBeOpen == window)
+        #expect(switches.isAllowed[caffeine] == window)
+
+        apps.barOpened(byClick: true)
+        #expect(switches.isAllowed[caffeine] == window, "The menu that closed earlier is no menu under this click")
+        events.yield(.closed)
+        await apps.picking?.value
+        #expect(switches.isAllowed[caffeine] == false)
+    }
 }
