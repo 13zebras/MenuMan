@@ -32,4 +32,16 @@ public final class Permissions {
         switches.applyLists()
         apps.refresh()
     }
+
+    /// Checks each second, so that the setup window shows a permission as soon as it is given. Ends once nothing is
+    /// missing: other checks then notice one that is taken away.
+    public func checkUntilGranted(
+        while isNeeded: () -> Bool, sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    ) async {
+        repeat {
+            check()
+            // A check takes effect during the wait: Accessibility is read off the main actor.
+            try? await sleep(.seconds(1))
+        } while !Task.isCancelled && isNeeded() && !missing.isEmpty
+    }
 }

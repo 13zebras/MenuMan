@@ -1,4 +1,5 @@
 import Foundation
+@testable import MenuManCore
 
 let caffeine = "net.domzilla.caffeine"
 let timer = "com.example.timer"
@@ -43,4 +44,108 @@ func text(_ plist: Data) throws -> String? {
     let value = try PropertyListSerialization.propertyList(from: plist, format: nil)
     let xml = try PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0)
     return String(bytes: xml, encoding: .utf8)
+}
+
+@MainActor
+final class FakeStore: SwitchStore {
+    var data: Data
+    var problem: SwitchProblem?
+    var writeProblem: SwitchProblem?
+    var ignoresWrites = false
+    var writes = 0
+    /// Runs once, between a write and the read that checks it, also when that write fails.
+    var afterWrite: (() -> Void)?
+    /// Runs after the next read, for a change that MenuMan's read just missed. It stays if it returns true.
+    var afterRead: (() -> Bool)?
+    private(set) var onChange: (() -> Void)?
+    var hasAccess: Bool { problem != .noAccess }
+
+    init(_ data: Data) {
+        self.data = data
+    }
+
+    func read() throws -> Data {
+        if let problem { throw problem }
+        let read = data
+        if afterRead?() != true { afterRead = nil }
+        return read
+    }
+
+    func write(_ data: Data) throws {
+        defer {
+            // It may set the next one.
+            let hook = afterWrite
+            afterWrite = nil
+            hook?()
+        }
+        if let problem = problem ?? writeProblem { throw problem }
+        writes += 1
+        if !ignoresWrites { self.data = data }
+    }
+
+    func watch(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+    }
+
+    func stopWatching() {
+        onChange = nil
+    }
+
+    /// As System Settings, or another app, would.
+    func changeOutside(_ data: Data) {
+        self.data = data
+        reportChange()
+    }
+
+    /// The real one does this after each change, MenuMan's own included, once MenuMan is done with it.
+    func reportChange() {
+        onChange?()
+    }
+}
+
+@MainActor
+final class FakeSource: AppSource {
+    var hasAccessibility = true
+    var running: [RunningApp] = [] {
+        didSet { onChange?() }
+    }
+
+    var iconOwners: Set<String> = []
+    var events = AsyncStream<IconEvent>.makeStream()
+    private(set) var presses = 0
+
+    func openIcon(in _: [pid_t]) -> AsyncStream<IconEvent> {
+        presses += 1
+        return events.stream
+    }
+
+    var installed: [String: String] = [
+        caffeine: "/Applications/Caffeine.app",
+        timer: "/Users/me/Applications/Alarm.app",
+    ]
+    private(set) var asked: [String] = []
+    private var onChange: (() -> Void)?
+
+    func watch(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+    }
+
+    func withIcons(_ apps: [RunningApp]) async -> Set<String> {
+        asked = apps.map(\.bundleID)
+        return iconOwners.intersection(asked)
+    }
+
+    func url(of bundleID: String) -> URL? {
+        installed[bundleID].map { URL(filePath: $0) }
+    }
+}
+
+func app(_ bundleID: String) -> RunningApp {
+    RunningApp(bundleID: bundleID, processID: 1, url: URL(filePath: "/Running/\(bundleID).app"))
+}
+
+/// macOS's settings, with only these apps, all switched on.
+func tracked(_ bundleIDs: [String]) throws -> Data {
+    let records: [[String: Any]] = bundleIDs.flatMap { [["bundle": ["_0": $0]], ["isAllowed": true]] }
+    return try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
 }

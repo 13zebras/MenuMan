@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store: ControlCenterStore(folder: URL.libraryDirectory.appending(
             path: "Group Containers/group.com.apple.controlcenter/Library/Preferences",
         )),
-        defaults: .standard,
+        defaults: .standard, ownBundleID: Bundle.main.bundleIdentifier,
     )
     private(set) lazy var apps = MenuBarApps(
         switches: switches, source: WorkspaceApps(), ownBundleID: Bundle.main.bundleIdentifier,
@@ -17,7 +17,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var permissions = Permissions(switches: switches, apps: apps)
     let preferences = Preferences(defaults: .standard)
     let loginItem = LoginItem(service: SMAppService.mainApp, defaults: .standard)
+    private(set) lazy var hiddenBarShortcut = GlobalShortcut { [weak self] in self?.openHiddenBar() }
+    private(set) lazy var showEverythingShortcut = GlobalShortcut { [switches] in
+        switches.setShowingEverything(!switches.isShowingEverything)
+    }
+
+    private lazy var ruleMonitor = RuleMonitor(switches: switches, apps: apps)
     private var menuBarItem: MenuBarItem?
+    let hiddenBar = HiddenBar()
+    private var emptyMenuBarClicks: EmptyMenuBarClicks?
     private var setupWindow: NSWindow?
     private var setupChecks: Task<Void, Never>?
     private var terminationSignal: any DispatchSourceSignal?
@@ -39,45 +47,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(checkPermissions), name: NSMenu.didBeginTrackingNotification, object: nil,
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.closeIfLeftBehind),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(displaysChanged), name: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+        )
         showMenuBarItem()
-        switches.applyLists()
+        emptyMenuBarClicks = EmptyMenuBarClicks(
+            barIsOpen: { [hiddenBar] in hiddenBar.isVisible },
+            onPress: { [hiddenBar] in hiddenBar.forgetDismissal(before: $0) },
+            onClick: { [weak self] screen, place, click in
+                self?.toggleHiddenBar(on: screen, centeredAt: place, click: click)
+            },
+        )
+        hiddenBarShortcut.start(with: preferences.hiddenBarShortcut)
+        showEverythingShortcut.start(with: preferences.showEverythingShortcut)
+        ruleMonitor.start()
         apps.refresh()
         openSetupForMissingPermissions()
         loginItem.setUp()
     }
 
     private func showMenuBarItem() {
-        let item = MenuBarItem(menu: NSHostingMenu(rootView: MenuContent(delegate: self))) { [weak self] in
-            self?.openHiddenBar()
+        let menu = NSHostingMenu(rootView: MenuContent(delegate: self))
+        NotificationCenter.default.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.ownMenuOpened), name: NSMenu.didBeginTrackingNotification,
+            object: menu,
+        )
+        NotificationCenter.default.addObserver(
+            hiddenBar, selector: #selector(HiddenBar.ownMenuClosed), name: NSMenu.didEndTrackingNotification,
+            object: menu,
+        )
+        let item = MenuBarItem(menu: menu) { [weak self] event in
+            self?.openHiddenBar(event)
         }
         menuBarItem = item
         Task {
-            // Without a permission, MenuMan doesn't work, so its mark goes before that of the new apps.
-            for await (icon, mark) in Observations({ [preferences, permissions, apps] in
-                let mark: MenuBarIcon.Mark? = !permissions.missing.isEmpty ? .missingPermission
-                    : apps.hasNewApps ? .newApps : nil
-                return (preferences.icon, mark)
-            }) {
-                item.show(icon, mark: mark)
+            let states = Observations { [preferences, permissions, apps, switches] in
+                let warning = switches.problem?.localizedDescription
+                    ?? (permissions.missing.isEmpty ? nil : "A permission is missing")
+                return (preferences.icon, apps.hasNewApps, warning, switches.isShowingEverything)
+            }
+            for await (icon, newApps, warning, showingEverything) in states {
+                item.show(icon, newApps: newApps, warning: warning, showingEverything: showingEverything)
             }
         }
     }
 
-    /// For a left click on MenuMan's icon. The bar itself comes with 13Z-1000.
-    func openHiddenBar() {
+    /// - Parameter event: The click on MenuMan's icon. The shortcut has none.
+    func openHiddenBar(_ event: NSEvent? = nil) {
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) else { return }
+        // A copy of the status item on another display needn't share its window's coordinates.
+        let frame = menuBarItem?.window?.frame
+        let anchor = frame.flatMap { NSMouseInRect(pointer, $0, false) ? $0.midX : nil } ?? pointer.x
+        toggleHiddenBar(on: screen, centeredAt: anchor, click: event)
+    }
+
+    /// - Parameter click: The click that asks for the bar. Without one, it was the shortcut, and the bar gets the
+    ///   keyboard.
+    func toggleHiddenBar(on screen: NSScreen, centeredAt anchorX: CGFloat, click: NSEvent? = nil) {
+        // The shortcut is no press of a mouse button, and an empty click that still waits for its answer is older.
+        emptyMenuBarClicks?.noteAction()
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
+        // Also for a click that closes the bar, or has closed it already.
+        apps.barToggled(byClick: click != nil)
+        if let click, hiddenBar.dismissedByClick(click) { return }
+        if hiddenBar.isVisible {
+            hiddenBar.close()
+        } else {
+            hiddenBar.show(
+                on: screen, centeredAt: anchorX, apps: apps, preferences: preferences, keyboard: click == nil,
+            )
+        }
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        // Closing the bar can end a pick, so clear temporary reveals first.
+        ruleMonitor.stop()
+        let restored = switches.restore()
+        // An open bar holds Escape in every app, also under the alert below.
+        hiddenBar.close()
+        apps.cancelPick()
         // A second signal would open a second alert.
         terminationSignal?.cancel()
-        if !switches.restore() {
+        if !restored {
             let alert = NSAlert()
-            alert.messageText = "Some hidden apps stay hidden after \(MenuManApp.name) quits"
+            alert.messageText = "\(MenuManApp.name) couldn’t restore all menu bar switches"
             alert.informativeText = """
             \(switches.problem?.localizedDescription ?? "")
-            Turn them on in System Settings > Menu Bar > Menu Bar Controls, or open \(MenuManApp.name) again.
+            Check them in System Settings > Menu Bar > Menu Bar Controls, or open \(MenuManApp.name) again.
             """
             NSApplication.shared.activate()
             alert.runModal()
@@ -86,11 +149,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func willSleep() {
+        ruleMonitor.stop()
+        apps.cancelPick()
+        hiddenBar.close()
         switches.pause()
     }
 
+    @objc private func displaysChanged() {
+        hiddenBar.close()
+        emptyMenuBarClicks?.noteAction()
+    }
+
     @objc private func didWake() {
-        switches.applyLists()
+        ruleMonitor.start()
         apps.refresh()
     }
 
@@ -131,12 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
 
         setupChecks?.cancel()
-        setupChecks = Task {
-            while !Task.isCancelled, window.isVisible {
-                permissions.check()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        setupChecks = Task { await permissions.checkUntilGranted { window.isVisible } }
     }
 
     /// `kill` and `pkill` would end the app without putting the hidden icons back.

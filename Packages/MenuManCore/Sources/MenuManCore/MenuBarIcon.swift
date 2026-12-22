@@ -1,12 +1,12 @@
 import AppKit
 
 /// The styles of MenuMan's own icon. To add one, add a case here, and its symbol below.
-public enum MenuBarIcon: String, CaseIterable, Sendable {
+public enum MenuBarIcon: String, CaseIterable, Codable, Sendable {
     case chevron, dot, ellipsis
 
     /// Drawn on the icon's top right corner.
     public enum Mark: CaseIterable, Sendable {
-        case newApps, missingPermission
+        case newApps, warning
     }
 
     public var name: String { rawValue.capitalized }
@@ -21,12 +21,12 @@ public enum MenuBarIcon: String, CaseIterable, Sendable {
 
     /// A template image, so that macOS colours it for light and dark menu bars. Its size is the same with and without a
     /// mark, so that the icons next to it stay in place.
-    public func image(mark: Mark?) -> NSImage {
-        let icon = Self.symbol(symbolName, size: 15)
+    public func image(mark: Mark?, showingEverything: Bool = false) -> NSImage {
+        let icon = Self.symbol(showingEverything ? "eye.fill" : symbolName, size: 15)
         let badge = mark.map {
             switch $0 {
             case .newApps: Self.symbol("circle.fill", size: 5)
-            case .missingPermission: Self.symbol("exclamationmark.triangle.fill", size: 8)
+            case .warning: Self.symbol("exclamationmark.triangle.fill", size: 8)
             }
         }
         let image = NSImage(size: NSSize(width: 27, height: 22), flipped: false) { canvas in

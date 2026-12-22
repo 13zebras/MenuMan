@@ -1,24 +1,34 @@
 import AppKit
 import Observation
 import os
+import UniformTypeIdentifiers
 
-public struct MenuBarApp: Identifiable, Equatable {
+public struct MenuBarApp: Identifiable, Equatable, Sendable {
     /// The bundle ID.
     public let id: String
+    /// The bundle ID for an app that isn't installed.
     public let name: String
-    public let url: URL
+    /// Nil for an app in Hidden or Always Hidden that isn't on this Mac, such as one from an imported file.
+    public let url: URL?
     /// A visible app can still be off, if it was turned off in System Settings. `MenuBarSwitches.isAllowed` tells.
     public let group: MenuBarSwitches.Group
     public let isRunning: Bool
     /// Whether it appeared after MenuMan's first complete list, and hasn't been sorted since.
     public let isNew: Bool
+    /// Whether it runs in Hidden or Always Hidden, and macOS has no switch for it yet. An icon that it has stays
+    /// until then.
+    public let isWaitingForSwitch: Bool
 
-    public var icon: NSImage { NSWorkspace.shared.icon(forFile: url.path) }
+    public var isInstalled: Bool { url != nil }
+
+    public var icon: NSImage {
+        url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle)
+    }
 }
 
 /// Lists the apps that have menu bar icons: those that macOS has a switch for, and those that Accessibility finds.
 ///
-/// Apple's own items without a switch are left out, and so is MenuMan.
+/// Apple's own items without a switch are left out, and so are the apps that can't be hidden, such as MenuMan.
 @MainActor
 @Observable
 public final class MenuBarApps {
@@ -27,8 +37,21 @@ public final class MenuBarApps {
     /// Whether Little Snitch runs, but its own setting keeps its icon from Accessibility.
     public private(set) var littleSnitchIsUnreadable = false
 
-    private var running: [RunningApp]
+    public private(set) var running: [RunningApp]
     private var withIcons: Set<String> = []
+    public private(set) var pickMessage: String?
+    @ObservationIgnored private(set) var picking: Task<Void, Never>?
+    @ObservationIgnored private var watchingPick: Task<Void, Never>?
+    @ObservationIgnored private(set) var pickTimeout: Task<Void, Never>?
+    @ObservationIgnored var sleepForPick: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    private enum Phase { case waiting, accepted, manual, opened }
+    private var phase = Phase.waiting
+    private var barDismissed = false
+    private enum OpenItem { case menu, window }
+    /// What the picked app opened last, and hasn't closed as far as MenuMan knows.
+    private var openItem: OpenItem?
+    /// Set when the press is allowed. Until then, a bar that closes ends the pick.
+    private var owner: pid_t?
 
     @ObservationIgnored private let switches: MenuBarSwitches
     @ObservationIgnored let source: any AppSource
@@ -52,25 +75,203 @@ public final class MenuBarApps {
         }
     }
 
-    /// Sorted by name.
+    /// Sorted by name. An app in Hidden or Always Hidden is listed even if it isn't installed.
     public var all: [MenuBarApp] {
         let runningURLs = runningURLs
-        return bundleIDs(runningURLs).compactMap { bundleID -> MenuBarApp? in
-            guard let url = url(of: bundleID, runningURLs) else { return nil }
-            let name = FileManager.default.displayName(atPath: url.path)
-            return MenuBarApp(
-                id: bundleID,
-                // Finder can be set to show the extension.
-                name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
-                url: url,
-                group: switches.group(of: bundleID),
-                isRunning: runningURLs[bundleID] != nil,
-                isNew: isNew(bundleID),
-            )
-        }
-        .sorted {
+        return apps(in: bundleIDs(runningURLs), runningURLs: runningURLs).sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    /// Installed apps in the order of the Hidden list, even when they aren't running. For the hidden bar.
+    public var hidden: [MenuBarApp] {
+        hiddenList.filter(\.isInstalled)
+    }
+
+    /// The whole Hidden list in its order, with the apps that aren't installed. For Settings.
+    public var hiddenList: [MenuBarApp] {
+        apps(in: switches.hidden, runningURLs: runningURLs)
+    }
+
+    public func pick(
+        _ app: MenuBarApp, beforeOpen: @escaping @MainActor () -> Void = {}, onOpen: @escaping @MainActor () -> Void,
+    ) {
+        cancelPick()
+        let processes = running.filter { $0.bundleID == app.id }.map(\.processID)
+        guard !processes.isEmpty else {
+            pickMessage = "\(app.name) isn’t running."
+            return
+        }
+        let access = source.hasAccessibility
+        if access != hasAccessibility {
+            hasAccessibility = access
+            refresh()
+        }
+        guard access else {
+            pickMessage = "Allow Accessibility access to open \(app.name)."
+            return
+        }
+        guard switches.showForPick(app.id) else {
+            pickMessage = "Couldn’t show \(app.name) in the menu bar."
+            return
+        }
+        watchingPick = Task { await watchPick(app) }
+        picking = Task {
+            // Allow the menu bar animation to finish before hit testing the item.
+            guard await (try? sleepForPick(.milliseconds(700))) != nil, !Task.isCancelled else { return }
+            // Bound the whole attempt, including a hung process during discovery or observer setup.
+            pickTimeout = Task {
+                guard await (try? sleepForPick(.seconds(4))) != nil, !Task.isCancelled else { return }
+                finishPick(app)
+            }
+            for await event in source.openIcon(in: processes) {
+                guard !Task.isCancelled else { return }
+                handle(event, app: app, beforeOpen: beforeOpen, onOpen: onOpen)
+            }
+            guard !Task.isCancelled else { return }
+            finishPick(app)
+        }
+    }
+
+    private func handle(
+        _ event: IconEvent, app: MenuBarApp, beforeOpen: @MainActor () -> Void, onOpen: @MainActor () -> Void,
+    ) {
+        switch event {
+        case let .pressing(pid, allow):
+            // The press waits for this answer, and its menu can be open before MenuMan hears of it. So the pick is
+            // kept from here, and the bar lets go of the keyboard, in one step before the press.
+            owner = pid
+            // `watchPick` hears only later of a pick that has ended. Without an answer, the press isn't sent.
+            guard isActive(app) else { return endLostPick(app) }
+            beforeOpen()
+            allow()
+        case .accepted:
+            phase = .accepted
+            pickTimeout?.cancel()
+            pickTimeout = Task { await allowManualClick() }
+        case .opened, .openedWindow:
+            openItem = if case .opened = event { .menu } else { .window }
+            // Also what the user opens by hand: from here, only its closing ends the pick.
+            pickTimeout?.cancel()
+            phase = .opened
+            // The press is over, so the icons of other apps may move again.
+            switches.pickOpened()
+            if !barDismissed { onOpen() }
+        case .closed:
+            cancelPick()
+        }
+    }
+
+    /// The click on some icons opens nothing, as on one that only turns its app on and off. Such an icon stays for a
+    /// while, so that the user can click it by hand.
+    private func allowManualClick() async {
+        guard await (try? sleepForPick(.seconds(2))) != nil, !Task.isCancelled else { return }
+        phase = .manual
+        guard await (try? sleepForPick(.seconds(10))) != nil, !Task.isCancelled else { return }
+        cancelPick()
+    }
+
+    private func finishPick(_ app: MenuBarApp) {
+        let failed = phase == .waiting && !barDismissed
+        let found = owner != nil
+        cancelPick()
+        if failed {
+            pickMessage = found ? "\(app.name) didn’t respond to the press."
+                : "Couldn’t find \(app.name) in the menu bar."
+        }
+    }
+
+    private func watchPick(_ app: MenuBarApp) async {
+        for await active in Observations({ [self] in isActive(app) }) {
+            guard !Task.isCancelled else { return }
+            if !active { return endLostPick(app) }
+        }
+    }
+
+    /// True while the app is still picked, MenuMan may still press, and the process with the icon still runs.
+    private func isActive(_ app: MenuBarApp) -> Bool {
+        switches.picked == app.id && hasAccessibility && running.contains {
+            $0.bundleID == app.id && (owner == nil || owner == $0.processID)
+        }
+    }
+
+    private func endLostPick(_ app: MenuBarApp) {
+        let pending = phase == .waiting && !barDismissed
+        cancelPick()
+        if pending { pickMessage = "Couldn’t open \(app.name)." }
+    }
+
+    /// From a pick until its menu has closed, the pick has failed, or the bar that started it has closed. A bar
+    /// that opens later has its own time, also when the closing of that menu was never reported.
+    public var isPicking: Bool { switches.picked != nil && !barDismissed }
+
+    /// From just before the press on the picked app's icon until its menu has closed, or the press has failed. Not
+    /// while the icon waits for a click by hand.
+    public var pickedMenuMayBeOpen: Bool { phase != .manual && owner != nil }
+
+    /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
+    /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
+    /// the bar then has the keyboard.
+    public func menuTakesEscape(barHasKeyboard: Bool) -> Bool {
+        pickedMenuMayBeOpen && (!barDismissed || barHasKeyboard)
+    }
+
+    public func barClosed() {
+        barDismissed = true
+        cancelPendingPick()
+        pickMessage = nil
+    }
+
+    /// A click that opens or closes the bar has closed a picked menu that was still open, also when that closing is
+    /// never reported. A window can stay open under the click, and the shortcut works beside a menu.
+    public func barToggled(byClick: Bool) {
+        if byClick, openItem == .menu { cancelPick() }
+    }
+
+    /// Ends a pick whose icon isn't pressed yet, as when the bar closes or opens another entry.
+    /// After the press, the icon stays for its menu. Its closing, a timeout, or the app's exit then ends the pick.
+    public func cancelPendingPick() {
+        if phase == .waiting, owner == nil { cancelPick() }
+    }
+
+    public func cancelPick() {
+        pickTimeout?.cancel()
+        pickTimeout = nil
+        watchingPick?.cancel()
+        watchingPick = nil
+        picking?.cancel()
+        picking = nil
+        switches.endPick()
+        phase = .waiting
+        barDismissed = false
+        openItem = nil
+        owner = nil
+        pickMessage = nil
+    }
+
+    /// The name that Finder shows for an app. Finder can be set to show the extension.
+    public static func displayName(of url: URL) -> String {
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
+    private func apps(in bundleIDs: some Sequence<String>, runningURLs: [String: URL]) -> [MenuBarApp] {
+        bundleIDs.compactMap { bundleID in
+            let url = url(of: bundleID, runningURLs), group = switches.group(of: bundleID)
+            // Only a list keeps an app that isn't installed. The switch alone is what macOS keeps of a deleted app.
+            guard canHide(bundleID), url != nil || group != .visible else { return nil }
+            return MenuBarApp(
+                id: bundleID,
+                // A bundle ID keeps its ending, which can tell two apart.
+                name: url.map(Self.displayName) ?? bundleID,
+                url: url,
+                group: group,
+                isRunning: runningURLs[bundleID] != nil,
+                isNew: isNew(bundleID),
+                isWaitingForSwitch: group != .visible && runningURLs[bundleID] != nil
+                    && switches.hasNoSwitch(bundleID),
+            )
         }
     }
 
@@ -88,7 +289,7 @@ public final class MenuBarApps {
         Set(switches.isAllowed.keys)
             .union(switches.hidden).union(switches.alwaysHidden)
             .union(withIcons.filter { runningURLs[$0] != nil })
-            .filter { $0 != ownBundleID }
+            .filter(canHide)
     }
 
     /// Nil for a deleted app. macOS keeps its switch for a while.
@@ -109,7 +310,7 @@ public final class MenuBarApps {
     private func readIcons(after delay: Duration) {
         reading?.cancel()
         reading = Task {
-            guard await (try? Task.sleep(for: delay)) != nil else { return }
+            guard await (try? Task.sleep(for: delay)) != nil, !Task.isCancelled else { return }
             hasAccessibility = source.hasAccessibility
             // Apple's items have a switch, or can't be hidden.
             let readable = running.filter { $0.bundleID != ownBundleID && !$0.bundleID.hasPrefix("com.apple.") }
@@ -127,10 +328,17 @@ public final class MenuBarApps {
             let apps = all
             let bundleIDs = apps.map(\.id), new = apps.filter(\.isNew).map(\.id)
             log.notice("""
-            Menu bar apps: \(bundleIDs, privacy: .public), new: \(new, privacy: .public), \
-            read with Accessibility: \(found, privacy: .public), access: \(self.hasAccessibility), \
+            Menu bar apps: \(LogDetail.text(bundleIDs), privacy: .public), \
+            new: \(LogDetail.text(new), privacy: .public), \
+            read with Accessibility: \(LogDetail.text(found), privacy: .public), access: \(self.hasAccessibility), \
             Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)
             """)
         }
+    }
+}
+
+private extension MenuBarApps {
+    func canHide(_ bundleID: String) -> Bool {
+        MenuBarSwitches.canHide(bundleID, ownBundleID: ownBundleID)
     }
 }

@@ -4,7 +4,7 @@
 #   ./scripts/dev.sh generate   regenerate MenuMan.xcodeproj from project.yml
 #   ./scripts/dev.sh format     format the code
 #   ./scripts/dev.sh lint       check the formatting and the lint rules; changes nothing
-#   ./scripts/dev.sh test       run the unit tests
+#   ./scripts/dev.sh test       run the unit tests, and the test of ui-test-summary.sh
 #   ./scripts/dev.sh build      compile the DEV app and the UI tests, unsigned
 #   ./scripts/dev.sh check      lint, test, and build; --full runs every UI test in a VM too
 #   ./scripts/dev.sh release-build [--notarize]
@@ -157,6 +157,7 @@ case "${1:-}" in
         ;;
     test)
         swift test --package-path Packages/MenuManCore --quiet
+        scripts/ui-test-summary-test.sh
         ;;
     build)
         generate
@@ -209,14 +210,11 @@ case "${1:-}" in
         unlock_keychain
         only=()
         [[ $2 == --all ]] || only=("-only-testing:$2")
-        # All of xcodebuild's output is very long, so this shows only the results and errors. With no test run, grep
-        # finds nothing and fails; xcodebuild says a test id that doesn't exist succeeded.
         build -destination platform=macOS -allowProvisioningUpdates \
             ${RESULT_BUNDLE:+-resultBundlePath "$RESULT_BUNDLE"} test ${only[@]+"${only[@]}"} 2>&1 |
-            grep -E "^Test Case|error:" || status=$?
+            scripts/ui-test-summary.sh "$2" || status=$?
         forget_built_apps
-        [[ -z ${status:-} ]] || fail "the UI tests failed, or there is no test $2"
-        echo "The UI tests passed"
+        [[ -z ${status:-} ]] || fail "not every UI test ran and passed"
         ;;
     vm-ui-test)
         require_test_id "${2:-}"
