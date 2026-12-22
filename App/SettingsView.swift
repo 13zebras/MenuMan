@@ -241,7 +241,7 @@ struct SettingsView: View {
 
 enum SettingsLayout {
     static let column: CGFloat = 344
-    static let gap: CGFloat = 20
+    static let gap: CGFloat = 24
     static let margin: CGFloat = 20
     /// From the edge of a column to its text, so that a setting starts under the app icons of its list.
     static let inset: CGFloat = 12

@@ -62,6 +62,25 @@ final class HiddenBarLookTests {
         #expect(look.backgroundOpacity == 0.1)
     }
 
+    /// The settings window shows both as whole numbers, and a whole number can't be made of them.
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func `a saved value that is not a number becomes the first setting`(damaged: Double) {
+        for saved in [damaged, "\(damaged)"] as [Any] {
+            defaults.set(saved, forKey: "hiddenBarSpacing")
+            #expect(Preferences(defaults: defaults).barSpacing.points == 8, "\(saved)")
+        }
+        defaults.set(["background": "custom", "backgroundOpacity": damaged], forKey: "hiddenBarLook")
+        let look = Preferences(defaults: defaults).barLook
+        #expect(look.background == .custom && look.backgroundOpacity == 0.7)
+
+        var spacing = HiddenBarSpacing(16)
+        spacing.points = damaged
+        #expect(spacing.points == 8)
+        var changed = HiddenBarLook()
+        changed.backgroundOpacity = damaged
+        #expect(changed.backgroundOpacity == 0.7)
+    }
+
     @Test
     func `a colour is six hex digits after a number sign`() {
         #expect(BarColor(hex: "#1D3557")?.hex == "#1D3557")

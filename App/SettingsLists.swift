@@ -12,6 +12,9 @@ struct AppLists: View {
     /// The Hidden app whose show rules are open.
     @State private var rulesApp: MenuBarApp?
     private let rowHeight: CGFloat = 30
+    /// A borderless menu draws a symbol at its own size, whatever the font of its label. It keeps the size of an image.
+    private static let menuIcon = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 16, weight: .regular)) ?? NSImage()
 
     var body: some View {
         let all = apps.all
@@ -163,11 +166,12 @@ struct AppLists: View {
                     Button("Show Rules…") { rulesApp = app }
                 }
             } label: {
-                Label("Move \(app.name)", systemImage: "ellipsis.circle").labelStyle(.iconOnly).font(.system(size: 16))
+                Label { Text("Move \(app.name)") } icon: { Image(nsImage: Self.menuIcon) }.labelStyle(.iconOnly)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .help("Move \(app.name)")
+            // VoiceOver reads it as the hint.
+            .help(index == nil ? "Move \(app.name)" : "Move \(app.name), or set its show rules")
             .accessibilityValue(status)
             .fixedSize()
         }

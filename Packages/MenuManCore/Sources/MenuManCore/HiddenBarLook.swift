@@ -25,8 +25,9 @@ public struct HiddenBarSpacing: Equatable, Sendable {
         }
     }
 
+    /// A damaged saved value can be "NaN", which no range holds, and which can't become a whole number.
     private static func inRange(_ points: Double) -> Double {
-        min(max(points.rounded(), range.lowerBound), range.upperBound)
+        points.isFinite ? min(max(points.rounded(), range.lowerBound), range.upperBound) : 8
     }
 }
 
@@ -141,7 +142,7 @@ public struct HiddenBarLook: Equatable, Sendable {
     }
 
     private static func inRange(_ opacity: Double) -> Double {
-        min(max(opacity, opacityRange.lowerBound), opacityRange.upperBound)
+        opacity.isFinite ? min(max(opacity, opacityRange.lowerBound), opacityRange.upperBound) : 0.7
     }
 
     /// For `UserDefaults`.
