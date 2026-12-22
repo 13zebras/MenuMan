@@ -2,25 +2,37 @@ import AppKit
 import XCTest
 
 final class HangingPickTests: XCTestCase {
+    private let pickMenu = "com.13zebras.test.PickMenu"
+
     @MainActor
-    func testPickWhileAnIconActionHangs() throws {
-        let pickMenu = "com.13zebras.test.PickMenu"
+    private func launchPickMenu() throws -> XCUIApplication {
         try XCTSkipIf(NSWorkspace.shared.urlForApplication(withBundleIdentifier: pickMenu) == nil,
                       "Needs build/test-apps/PickMenu.app on the VM")
         let menu = XCUIApplication(bundleIdentifier: pickMenu)
-        let startMenu = menu.state == .notRunning
-        if startMenu { menu.launch() }
-        defer { if startMenu { menu.terminate() } }
+        if menu.state == .notRunning {
+            menu.launch()
+            addTeardownBlock { @MainActor in menu.terminate() }
+        }
+        return menu
+    }
 
+    @MainActor
+    private func launchPickHang(marker: URL) {
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
         let helper = XCUIApplication(url: products.appendingPathComponent("PickHang.app"))
-        let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         helper.launchEnvironment["PICK_HANG_MARKER"] = marker.path
         helper.launch()
-        defer {
+        addTeardownBlock { @MainActor in
             helper.terminate()
             try? FileManager.default.removeItem(at: marker)
         }
+    }
+
+    @MainActor
+    func testPickWhileAnIconActionHangs() throws {
+        let menu = try launchPickMenu()
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        launchPickHang(marker: marker)
         // The app's own Accessibility tree keeps the icon even while it's hidden.
         let realIcon = XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").buttons["PH"]
         XCTAssertTrue(realIcon.waitForExistence(timeout: 5))
@@ -31,7 +43,7 @@ final class HangingPickTests: XCTestCase {
             "-alwaysHiddenApps", "()", "-hiddenBarClosing", "<dict><key>pick</key><true/></dict>",
         ]
         app.launch()
-        defer { app.terminate() }
+        addTeardownBlock { @MainActor in app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10))
         icon.click()
@@ -40,20 +52,32 @@ final class HangingPickTests: XCTestCase {
         XCTAssertTrue(realIcon.waitForNonExistence(timeout: 3))
         entry.click()
 
+        var hanging: Bool { FileManager.default.fileExists(atPath: marker.path) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !hanging, ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        guard hanging else { return XCTFail("The press didn't reach PickHang") }
+
+        let started = ContinuousClock.now
+        let otherEntry = app.buttons["PickMenu"].firstMatch
         let message = app.staticTexts["PickHang didn’t respond to the press."].firstMatch
+        XCTAssertTrue(otherEntry.exists)
+        XCTAssertFalse(message.exists)
+        XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(1500), "MenuMan stalled during the press")
         XCTAssertTrue(message.waitForExistence(timeout: 7), app.debugDescription)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "The press reached PickHang")
         // A snapshot while the icon is visible would wait for the blocked app to answer.
-        sleep(1)
+        sleep(2)
         XCTAssertFalse(realIcon.exists)
 
-        app.buttons["PickMenu"].firstMatch.click()
+        otherEntry.click()
         XCTAssertTrue(entry.waitForNonExistence(timeout: 4))
         XCTAssertGreaterThan(menu.menuItems["Pick Menu Entry"].frame.width, 0)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "PickMenu opened while PickHang was blocked")
+        XCTAssertTrue(hanging, "PickMenu opened while PickHang was blocked")
         app.typeKey(.escape, modifierFlags: [])
         icon.click()
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertFalse(message.exists)
+        XCTAssertTrue(hanging, "The bar reopened while PickHang was blocked")
     }
 }

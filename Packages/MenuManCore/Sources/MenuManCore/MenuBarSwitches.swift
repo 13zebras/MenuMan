@@ -13,6 +13,7 @@ public final class MenuBarSwitches {
     /// Bundle IDs, in the order of the hidden bar.
     public private(set) var hidden: [String] {
         didSet {
+            guard hidden != oldValue else { return }
             defaults.set(hidden, forKey: Keys.hidden)
             for id in Set(oldValue).subtracting(hidden) {
                 if showRules[id] != nil { showRules[id] = nil }
