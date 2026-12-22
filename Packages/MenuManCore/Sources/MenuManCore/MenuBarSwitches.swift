@@ -232,8 +232,9 @@ extension MenuBarSwitches {
         let current = apps.isAllowed
         for id in listed {
             guard let allowed = current[id] else { continue }
-            // A switch-off in System Settings dismisses the whole reveal until the last matching rule ends.
-            if !allowed, isAllowed[id] == true, matches[id] != nil { dismissed.insert(id) }
+            // A switch-off in System Settings dismisses the whole reveal until the last matching rule ends. While
+            // the lists win, the user didn't do it.
+            if !listsWin, !allowed, isAllowed[id] == true, matches[id] != nil { dismissed.insert(id) }
             let show = temporarilyShown(id)
             guard show != allowed else { continue }
             if show {
@@ -273,7 +274,6 @@ extension MenuBarSwitches {
             // A write replaces the records of every app. One made from an old read would undo what macOS did since.
             for attempt in 1 ... 3 {
                 guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
-                guard attempt < 3 else { throw SwitchProblem.writeFailed }
                 forgetStaged()
                 // What differs from the read before is an outside change, as after a report.
                 isAllowed = before
@@ -281,6 +281,8 @@ extension MenuBarSwitches {
                 apps = try TrackedApps(data: data)
                 before = apps.isAllowed
                 if !listsWin { takeOutsideChanges(from: before) }
+                // Only after the last read is taken in too: a retry reads again, and would undo its change.
+                guard attempt < 3 else { throw SwitchProblem.writeFailed }
                 try change(&apps)
             }
         } catch {
@@ -316,14 +318,17 @@ extension MenuBarSwitches {
                 unchecked = true
                 throw error
             }
-            // `isAllowed` now holds what the write did. Trying again after one without effect would never end.
-            listsWin = false
             let changed = wanted.filter { before[$0.key] != $0.value }
+            let applied = changed.allSatisfy { now[$0.key] == $0.value }
             forgetRestored(now)
-            // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it.
-            isAllowed = wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
+            // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it, as
+            // the user's decision. While the lists win, it is none.
+            isAllowed = listsWin ? now : wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
+            // They win until every switch is as they want it. Trying again after a write without effect would never
+            // end.
+            if !applied || now == wanted { listsWin = false }
             try saved.get()
-            guard changed.allSatisfy({ now[$0.key] == $0.value }) else { throw SwitchProblem.writeFailed }
+            guard applied else { throw SwitchProblem.writeFailed }
             log.notice("Switches changed: \(LogDetail.text(changed), privacy: .public)")
             updateProblem = nil
         } catch {

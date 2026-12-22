@@ -306,3 +306,21 @@ final class SwitchSafetyTests {
         try install.expectStored(caffeine: true, timer: true)
     }
 }
+
+extension SwitchSafetyTests {
+    @Test
+    func `the lists win after sleep, also for a switch that macOS turns on while MenuMan writes`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
+        var rule = ShowRules()
+        rule.frontmost = true
+        switches.setLists(hidden: [caffeine, timer], alwaysHidden: [], rules: [timer: rule])
+        switches.pause()
+        // macOS turns one switch on during the sleep, and the other one while MenuMan turns the first one off.
+        store.data = fixture(timer: false)
+        store.afterWrite = { store.data = fixture(caffeine: false) }
+        switches.applyLists()
+        try install.expectStored(caffeine: false, timer: false)
+        #expect(switches.hidden == [caffeine, timer])
+        #expect(switches.showRules == [timer: rule])
+    }
+}
