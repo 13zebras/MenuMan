@@ -327,8 +327,9 @@ public final class MenuBarApps {
             let apps = all
             let bundleIDs = apps.map(\.id), new = apps.filter(\.isNew).map(\.id)
             log.notice("""
-            Menu bar apps: \(bundleIDs, privacy: .public), new: \(new, privacy: .public), \
-            read with Accessibility: \(found, privacy: .public), access: \(self.hasAccessibility), \
+            Menu bar apps: \(LogDetail.text(bundleIDs), privacy: .public), \
+            new: \(LogDetail.text(new), privacy: .public), \
+            read with Accessibility: \(LogDetail.text(found), privacy: .public), access: \(self.hasAccessibility), \
             Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)
             """)
         }

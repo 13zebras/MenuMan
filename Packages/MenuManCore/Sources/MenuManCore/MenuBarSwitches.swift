@@ -362,7 +362,7 @@ extension MenuBarSwitches {
             isAllowed = wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
             try saved.get()
             guard changed.allSatisfy({ now[$0.key] == $0.value }) else { throw SwitchProblem.writeFailed }
-            log.notice("Switches changed: \(changed, privacy: .public)")
+            log.notice("Switches changed: \(LogDetail.text(changed), privacy: .public)")
             updateProblem = nil
         } catch {
             let problem = error as? SwitchProblem ?? .writeFailed
