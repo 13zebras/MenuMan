@@ -205,6 +205,27 @@ final class SwitchSafetyTests {
     }
 
     @Test
+    func `a hide that was never written leaves nothing to turn on at quit`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
+        var reads = 0
+        // The read that the move starts its write from works. The one just before the write doesn't.
+        store.afterRead = {
+            reads += 1
+            if reads == 2 { store.problem = .unreadable }
+            return reads < 2
+        }
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.problem == .unreadable)
+        #expect(store.writes == 0)
+
+        store.problem = nil
+        // The user turns the app off elsewhere.
+        store.changeOutside(fixture(caffeine: false))
+        #expect(switches.restore())
+        try install.expectStored(caffeine: false, timer: true)
+    }
+
+    @Test
     func `switches that keep changing elsewhere are left alone, until a retry`() throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         var timerOn = true

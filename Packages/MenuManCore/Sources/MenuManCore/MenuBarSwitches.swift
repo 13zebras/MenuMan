@@ -263,21 +263,29 @@ extension MenuBarSwitches {
         if unchecked, !listsWin { takeOutsideChanges(from: before) }
         unchecked = false
         let recorded = (toTurnOn, toTurnOff)
-        try change(&apps)
-        // A write replaces the records of every app. One made from an old read would undo what macOS did since.
-        for attempt in 1 ... 3 {
-            guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
-            // Nothing was written, so there is no more to restore than before.
+        // Until something is written, there is no more to restore than before.
+        let forgetStaged = { [self] in
             toTurnOn.formIntersection(recorded.0)
             toTurnOff.formIntersection(recorded.1)
-            guard attempt < 3 else { throw SwitchProblem.writeFailed }
-            // What differs from the read before is an outside change, as after a report.
-            isAllowed = before
-            data = latest
-            apps = try TrackedApps(data: data)
-            before = apps.isAllowed
-            if !listsWin { takeOutsideChanges(from: before) }
+        }
+        do {
             try change(&apps)
+            // A write replaces the records of every app. One made from an old read would undo what macOS did since.
+            for attempt in 1 ... 3 {
+                guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
+                guard attempt < 3 else { throw SwitchProblem.writeFailed }
+                forgetStaged()
+                // What differs from the read before is an outside change, as after a report.
+                isAllowed = before
+                data = latest
+                apps = try TrackedApps(data: data)
+                before = apps.isAllowed
+                if !listsWin { takeOutsideChanges(from: before) }
+                try change(&apps)
+            }
+        } catch {
+            forgetStaged()
+            throw error
         }
         return (apps, before)
     }
