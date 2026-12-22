@@ -5,7 +5,7 @@ final class MenuBarTests: XCTestCase {
     func testRightClickOpensTheMenuAndSettings() {
         let app = XCUIApplication()
         // Keeps the test from adding a login item, and the Mac's saved settings from adding an entry to the bar.
-        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-showsTextInput", "NO"]
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()"]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
@@ -13,7 +13,8 @@ final class MenuBarTests: XCTestCase {
 
         let settings = icon.menuItems["Settings…"]
         icon.click()
-        let emptyBar = app.staticTexts["No hidden apps"]
+        // A bar without hidden apps has only this entry.
+        let emptyBar = app.buttons["Text Input"].firstMatch
         XCTAssertTrue(emptyBar.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(settings.exists, "A left click opens no menu")
         icon.click()

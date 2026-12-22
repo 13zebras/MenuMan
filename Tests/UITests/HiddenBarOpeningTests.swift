@@ -14,7 +14,7 @@ final class HiddenBarOpeningTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-alwaysHiddenApps", "()",
-            "-showsTextInput", "YES", "-hiddenBarClosing", "<dict><key>pick</key><true/></dict>",
+            "-hiddenBarClosing", "<dict><key>pick</key><true/></dict>",
         ]
         func close() {
             // The viewer exposes its buttons to Accessibility as disabled.
@@ -45,17 +45,13 @@ final class HiddenBarOpeningTests: XCTestCase {
     @MainActor
     func testTheIconAnEmptyClickAndTheShortcutOpenAndCloseTheBar() {
         let app = XCUIApplication()
-        // No app is hidden, and the Mac's saved settings may add the Text Input entry. Without it, the bar shows one
-        // line of text.
-        app.launchArguments = [
-            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-hiddenBarShortcut", shortcut,
-            "-showsTextInput", "NO",
-        ]
+        // No app is hidden, so the bar has only the Text Input entry.
+        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-hiddenBarShortcut", shortcut]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
-        let bar = app.staticTexts["No hidden apps"]
+        let bar = app.buttons["Text Input"].firstMatch
 
         icon.click()
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "A click on the icon opens the bar")

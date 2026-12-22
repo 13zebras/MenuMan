@@ -53,7 +53,7 @@ struct SetupView: View {
             Step(1) { settingsButton("Open System & App Protection Override", pane: "Privacy_Accessibility") }
             Step(2) {
                 Text("""
-                Click **+**, and pick **\(name)**. If the menu doesn't show it, click **Choose App…** and \
+                Click **+**, and select **\(name)**. If the menu doesn't show it, click **Choose App…** and \
                 look in \(Self.appFolder).
                 """)
             }
@@ -69,7 +69,7 @@ struct SetupView: View {
             }
         } else {
             Step(1) { settingsButton("Open Device Control and Data Access", pane: "Privacy_Accessibility") }
-            Step(2) { Text("Click **+**, and pick **\(name)**. It is in \(Self.appFolder).") }
+            Step(2) { Text("Click **+**, and select **\(name)**. It is in \(Self.appFolder).") }
             Step(3) { Text("Enter your Mac's password if macOS asks for it, and check that **\(name)** is turned on.") }
         }
     }
@@ -79,7 +79,7 @@ struct SetupView: View {
         let name = MenuManApp.name
         Step(1) { settingsButton("Open Privacy & Security", pane: "Privacy_AllFiles") }
         Step(2) { Text("Click **Full Disk Access**, unless it is already open.") }
-        Step(3) { Text("Click **+**, pick **\(name)** in \(Self.appFolder), and click **Add**.") }
+        Step(3) { Text("Click **+**, select **\(name)** in \(Self.appFolder), and click **Add**.") }
         if #available(macOS 27.3, *) {
             Step(4) {
                 Text("""

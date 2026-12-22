@@ -15,6 +15,7 @@ final class HiddenBar: NSObject {
     )
     private var updates: Task<Void, Never>?
     private var content: NSHostingController<HiddenBarView>?
+    private let backdrop = HiddenBarBackdrop()
     private var localClicks: Any?
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
@@ -48,14 +49,8 @@ final class HiddenBar: NSObject {
             self, selector: #selector(panelLostKeyboard), name: NSWindow.didResignKeyNotification, object: panel,
         )
         // A hosting view directly sizing the window can trigger a constraint update loop on macOS 27.
-        let background = NSVisualEffectView()
-        background.material = .menu
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 12
-        background.layer?.masksToBounds = true
-        panel.contentView = background
-        background.addTrackingArea(NSTrackingArea(
+        panel.contentView = backdrop.view
+        backdrop.view.addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
             userInfo: nil,
         ))
@@ -77,17 +72,17 @@ final class HiddenBar: NSObject {
             let states = Observations {
                 (
                     HiddenBarView(
-                        entries: apps.hidden.map(HiddenBarEntry.app)
-                            + (preferences.showsTextInput ? [.textInput] : []),
+                        entries: apps.hidden.map(HiddenBarEntry.app) + [.textInput],
                         style: preferences.barStyle, spacing: preferences.barSpacing,
                         message: apps.pickMessage, bar: self,
                     ),
-                    preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
+                    preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen, preferences.barLook,
                 )
             }
             // The state of the pick is read only so that Escape and the time follow it.
-            for await (var view, closing, picking, _) in states {
+            for await (var view, closing, picking, _, look) in states {
                 guard !Task.isCancelled else { return }
+                backdrop.show(look, in: panel)
                 // A change in Settings works at once, also for a bar that is open.
                 if closing != self.closing {
                     self.closing = closing
@@ -119,6 +114,7 @@ final class HiddenBar: NSObject {
         controller.view.frame = NSRect(origin: .zero, size: frame.size)
         panel.contentView?.addSubview(controller.view)
         content = controller
+        panel.invalidateShadow()
         panel.orderFrontRegardless()
         // The app in front stays in front. Only the keys come to the bar.
         if keys != nil { panel.makeKey() }
@@ -265,6 +261,7 @@ final class HiddenBar: NSObject {
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil
+        backdrop.clear()
     }
 }
 

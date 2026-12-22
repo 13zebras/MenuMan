@@ -44,8 +44,18 @@ private let damaged = [
     changed("\"\(missing)\"", to: "\"com.apple.ControlCenter\""),
     changed("\"dot\"", to: "\"star\""),
     changed("\"horizontal\"", to: "3"),
-    changed("\"large\"", to: "\"huge\""),
-    changed("\"showsTextInput\": true", to: "\"showsTextInput\": 1"),
+    changed("\"hiddenBarSpacing\": 16", to: "\"hiddenBarSpacing\": \"huge\""),
+    changed("\"hiddenBarSpacing\": 16", to: "\"hiddenBarSpacing\": 3"),
+    changed("\"hiddenBarSpacing\": 16", to: "\"hiddenBarSpacing\": 25"),
+    changed("\"hiddenBarSpacing\": 16", to: "\"hiddenBarSpacing\": 8.5"),
+    changed("\"hiddenBarSpacing\": 16", to: "\"hiddenBarSpacing\": true"),
+    changed("\"custom\"", to: "\"mirror\""),
+    changed("\"#0A141E\"", to: "\"blue\""),
+    changed("\"#0A141E\"", to: "\"0A141E\""),
+    changed("\"backgroundOpacity\": 0.45", to: "\"backgroundOpacity\": 0"),
+    changed("\"backgroundOpacity\": 0.45", to: "\"backgroundOpacity\": 1.5"),
+    changed("\"strong\"", to: "\"thick\""),
+    changed("\"#FF8000\"", to: "7"),
     changed("\"control\"", to: "\"hyper\""),
     changed("[\"control\", \"option\"]", to: "[]"),
     changed("\"keyCode\": 11", to: "\"keyCode\": -1"),
@@ -89,8 +99,12 @@ final class SettingsFileTests {
         first.switches.setRules(rules, for: caffeine)
         first.preferences.icon = .ellipsis
         first.preferences.barStyle = .horizontal
-        first.preferences.barSpacing = .small
-        first.preferences.showsTextInput = true
+        first.preferences.barSpacing.points = 21
+        first.preferences.barLook.background = .darkGlass
+        first.preferences.barLook.backgroundColor = BarColor(red: 0.2, green: 0.4, blue: 0.6)
+        first.preferences.barLook.backgroundOpacity = 0.35
+        first.preferences.barLook.border = .custom
+        first.preferences.barLook.borderColor = BarColor(red: 1, green: 0, blue: 0.5)
         first.record(
             hiddenBar: Shortcut(keyCode: 96, modifiers: [.shift, .command], characters: nil),
             showEverything: Shortcut(keyCode: 97, modifiers: [], characters: nil),
@@ -106,7 +120,8 @@ final class SettingsFileTests {
         try first.importFile(fresh)
         #expect(first.switches.hidden.isEmpty && first.switches.alwaysHidden.isEmpty)
         #expect(first.preferences.hiddenBarShortcut == nil && first.preferences.showEverythingShortcut == nil)
-        #expect(first.loginItem.isOn && !first.preferences.showsTextInput)
+        #expect(first.loginItem.isOn && first.preferences.barLook == HiddenBarLook())
+        #expect(first.preferences.barSpacing.points == 8)
         try first.expectStored(caffeine: true, timer: true, "The reset shows every app again")
         try first.importFile(exported)
         #expect(first.file == state)
@@ -116,6 +131,8 @@ final class SettingsFileTests {
         try second.importFile(exported)
         #expect(second.file == state)
         #expect(second.switches.hidden == [timer, missing, caffeine])
+        #expect(second.preferences.barSpacing.points == 21)
+        #expect(second.preferences.barLook == first.preferences.barLook)
         try second.expectStored(caffeine: false, timer: false)
         second.relaunch()
         #expect(second.file == state, "The import is saved")
@@ -135,8 +152,10 @@ final class SettingsFileTests {
         #expect(file.showRules[caffeine]?.launchSeconds == 12)
         #expect(file.iconStyle == .dot)
         #expect(file.hiddenBarStyle == .horizontal)
-        #expect(file.hiddenBarSpacing == .large)
-        #expect(file.showsTextInput)
+        #expect(file.hiddenBarSpacing.points == 16)
+        #expect(file.hiddenBarLook.background == .custom && file.hiddenBarLook.border == .strong)
+        #expect(file.hiddenBarLook.backgroundColor.hex == "#0A141E" && file.hiddenBarLook.backgroundOpacity == 0.45)
+        #expect(file.hiddenBarLook.borderColor.hex == "#FF8000")
         #expect(file.hiddenBarShortcut?.description == "⌃⌥B")
         #expect(file.hiddenBarClosing.delay == .seconds(25))
         #expect(!file.hiddenBarClosing.onPick && file.hiddenBarClosing.onClickElsewhere)
@@ -174,6 +193,18 @@ final class SettingsFileTests {
                 == "The file has a wrong value for “hiddenBarClosing.onPick”.",
         )
         #expect(message(changed("\"seconds\": 25", to: "\"seconds\": 61")) == "“seconds” must be from 1 to 60.")
+        #expect(
+            message(changed("\"hiddenBarSpacing\": 16", to: "\"hiddenBarSpacing\": 25"))
+                == "The file has a wrong value for “hiddenBarSpacing”.",
+        )
+        #expect(
+            message(changed("\"#0A141E\"", to: "\"blue\""))
+                == "The file has a wrong value for “hiddenBarLook.backgroundColor”.",
+        )
+        #expect(
+            message(changed("\"backgroundOpacity\": 0.45", to: "\"backgroundOpacity\": 0"))
+                == "“backgroundOpacity” must be from 0.1 to 1.",
+        )
         #expect(
             message(changed("[\"\(timer)\"]", to: "[\"\(caffeine)\"]"))
                 == "“\(caffeine)” is in the lists more than once.",
@@ -220,8 +251,9 @@ final class SettingsFileTests {
         let install = try install()
         install.preferences.icon = .dot
         install.preferences.barStyle = .horizontal
-        install.preferences.barSpacing = .large
-        install.preferences.showsTextInput = true
+        install.preferences.barSpacing.points = 16
+        install.preferences.barLook.background = .glass
+        install.preferences.barLook.border = .none
         install.preferences.barClosing.onlyByUser = true
         install.record(
             hiddenBar: Shortcut(keyCode: 96, modifiers: [], characters: nil),

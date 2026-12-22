@@ -17,6 +17,31 @@ let validSettingsFile = """
   },
   "iconStyle": "dot",
   "hiddenBarStyle": "horizontal",
+  "hiddenBarSpacing": 16,
+  "hiddenBarLook": {
+    "background": "custom", "backgroundColor": "#0A141E", "backgroundOpacity": 0.45,
+    "border": "strong", "borderColor": "#FF8000"
+  },
+  "hiddenBarShortcut": {"keyCode": 11, "modifiers": ["control", "option"], "key": "B"},
+  "hiddenBarClosing": {
+    "onPick": false, "onClickElsewhere": true, "afterSeconds": true, "onlyByUser": false, "seconds": 25
+  },
+  "showEverythingShortcut": {"keyCode": 96, "modifiers": ["shift"], "key": "F5"},
+  "startAtLogin": false
+}
+"""
+
+/// A file as MenuMan wrote it before 13Z-1012: a name for the spacing, a Text Input setting, and no look.
+let oldSettingsFile = """
+{
+  "version": 1,
+  "hiddenApps": ["\(settingsFileMissingApp)", "\(caffeine)"],
+  "alwaysHiddenApps": ["\(timer)"],
+  "showRules": {
+    "\(caffeine)": {"frontmost": true, "launchSeconds": 12, "power": "battery", "companion": "\(timer)"}
+  },
+  "iconStyle": "dot",
+  "hiddenBarStyle": "horizontal",
   "hiddenBarSpacing": "large",
   "showsTextInput": true,
   "hiddenBarShortcut": {"keyCode": 11, "modifiers": ["control", "option"], "key": "B"},

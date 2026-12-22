@@ -7,13 +7,13 @@ final class HiddenBarClosingTests: XCTestCase {
     private let shortcut = "<dict><key>keyCode</key><integer>11</integer><key>modifiers</key><integer>786432</integer>"
         + "<key>key</key><string>B</string></dict>"
 
-    /// - Parameter hidden: Without a hidden app, the bar shows one line of text.
+    /// - Parameter hidden: Without a hidden app, the bar has only the Text Input entry.
     @MainActor
     private func launch(closing: String, hidden: String = "()") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", hidden, "-hiddenBarShortcut", shortcut,
-            "-hiddenBarClosing", "<dict>\(closing)</dict>", "-showsTextInput", "NO",
+            "-hiddenBarClosing", "<dict>\(closing)</dict>",
         ]
         app.launch()
         return app
@@ -27,7 +27,7 @@ final class HiddenBarClosingTests: XCTestCase {
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
-        let bar = app.staticTexts["No hidden apps"]
+        let bar = app.buttons["Text Input"].firstMatch
         let corner = icon.coordinate(withNormalizedOffset: .zero)
         // The icons of macOS, of the test itself, and of the VM's test apps are left of MenuMan's. 400 points clear
         // them.
@@ -54,7 +54,7 @@ final class HiddenBarClosingTests: XCTestCase {
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
-        let bar = app.staticTexts["No hidden apps"]
+        let bar = app.buttons["Text Input"].firstMatch
         let elsewhere = icon.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: -200, dy: 300))
 
         elsewhere.hover()

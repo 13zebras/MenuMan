@@ -3,7 +3,7 @@ import SwiftUI
 
 enum HiddenBarEntry: Identifiable, Equatable {
     case app(MenuBarApp)
-    /// Opens `TextInputMenu`.
+    /// Opens `TextInputMenu`. Every bar ends with it.
     case textInput
 
     /// No bundle ID has a space.
@@ -40,24 +40,20 @@ struct HiddenBarView: View, Equatable {
     var body: some View {
         VStack(alignment: style == .vertical ? .leading : .center) {
             if let message { Text(message).foregroundStyle(.secondary) }
-            if entries.isEmpty {
-                Text("No hidden apps").foregroundStyle(.secondary).padding(4)
-            } else {
-                let axis: Axis.Set = style == .vertical ? .vertical : .horizontal
-                ViewThatFits(in: axis) {
-                    items
-                    ScrollViewReader { proxy in
-                        ScrollView(axis) { items }
-                            // Let the highlight extend past the icons, but keep list rows below the message.
-                            .scrollClipDisabled(style == .horizontal)
-                            // A long bar shows only a part, and the keyboard can choose an entry outside it.
-                            .onChange(of: selection, initial: true) {
-                                if let chosenID { proxy.scrollTo(chosenID) }
-                            }
-                    }
+            let axis: Axis.Set = style == .vertical ? .vertical : .horizontal
+            ViewThatFits(in: axis) {
+                items
+                ScrollViewReader { proxy in
+                    ScrollView(axis) { items }
+                        // Let the highlight extend past the icons, but keep list rows below the message.
+                        .scrollClipDisabled(style == .horizontal)
+                        // A long bar shows only a part, and the keyboard can choose an entry outside it.
+                        .onChange(of: selection, initial: true) {
+                            if let chosenID { proxy.scrollTo(chosenID) }
+                        }
                 }
-                if style == .horizontal { rowLabel }
             }
+            if style == .horizontal { rowLabel }
         }
         .padding(8)
     }
