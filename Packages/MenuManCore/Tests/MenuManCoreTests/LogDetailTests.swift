@@ -16,7 +16,11 @@ struct LogDetailTests {
     }
 
     @Test
-    func `the tests run as a DEV build`() {
-        #expect(LogDetail.namesApps)
+    func `only a DEV build names the apps, unless told otherwise`() {
+        #if DEBUG
+            #expect(LogDetail.text([caffeine, timer]) == "\([caffeine, timer])")
+        #else
+            #expect(LogDetail.text([caffeine, timer]) == "2")
+        #endif
     }
 }
