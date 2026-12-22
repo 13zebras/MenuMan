@@ -16,6 +16,13 @@ final class HiddenBarOpeningTests: XCTestCase {
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-alwaysHiddenApps", "()",
             "-showsTextInput", "YES", "-hiddenBarClosing", "<dict><key>pick</key><true/></dict>",
         ]
+        func close() {
+            // The viewer exposes its buttons to Accessibility as disabled.
+            panel.buttons["Close"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        }
+        // Runs after MenuMan has quit: a menu that a failed test leaves open would take the click.
+        defer { if panel.buttons["Close"].exists { close() } }
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
@@ -27,13 +34,7 @@ final class HiddenBarOpeningTests: XCTestCase {
             app.menuItems["Show Keyboard Viewer"].firstMatch.click()
             XCTAssertTrue(panel.buttons["esc"].waitForExistence(timeout: 6))
         }
-        func close() {
-            // The viewer exposes its buttons to Accessibility as disabled.
-            panel.buttons["Close"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
-        }
 
-        defer { if panel.buttons["Close"].exists { close() } }
         show()
         show()
         XCTAssertFalse(panel.waitForNonExistence(timeout: 1), "A second choice leaves the viewer open")
