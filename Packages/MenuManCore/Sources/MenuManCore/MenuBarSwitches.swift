@@ -79,16 +79,6 @@ public final class MenuBarSwitches {
     /// Switches that MenuMan wrote without a read to check them. Their next values are no outside change.
     private var unchecked: Set<String> = []
 
-    private enum Keys {
-        static let rules = "showRules"
-        static let hidden = "hiddenApps"
-        static let alwaysHidden = "alwaysHiddenApps"
-        static let toTurnOn = "appsToTurnOn"
-        static let sorted = "sortedApps"
-        static let toTurnOff = "appsToTurnOff"
-        static let waitingToShow = "appsWaitingToShow"
-    }
-
     @ObservationIgnored let store: any SwitchStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let log = Logger(
@@ -108,11 +98,6 @@ public final class MenuBarSwitches {
         showRules = (try? JSONDecoder().decode([String: ShowRules].self, from: data))?
             .filter { ids.contains($0.key) } ?? [:]
         sorted = defaults.stringArray(forKey: Keys.sorted).map(Set.init)
-    }
-
-    public func group(of bundleID: String) -> Group {
-        if hidden.contains(bundleID) { return .hidden }
-        return alwaysHidden.contains(bundleID) ? .alwaysHidden : .visible
     }
 
     /// Puts an app in a group, and turns its switch on or off at once. An app that macOS doesn't track yet is hidden
@@ -322,11 +307,28 @@ extension MenuBarSwitches {
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) throws -> Void) {
         do {
-            var apps = try TrackedApps(data: store.read())
-            let before = apps.isAllowed
+            var data = try store.read()
+            var apps = try TrackedApps(data: data)
+            var before = apps.isAllowed
             for id in unchecked { isAllowed[id] = before[id] }
             unchecked = []
+            let recorded = (toTurnOn, toTurnOff)
             try change(&apps)
+            // A write replaces the records of every app. One made from an old read would undo what macOS did since.
+            var attempts = 1
+            while apps.isAllowed != before {
+                let latest = try store.read()
+                guard latest != data else { break }
+                // Nothing was written, so there is no more to restore than before.
+                toTurnOn.formIntersection(recorded.0)
+                toTurnOff.formIntersection(recorded.1)
+                guard attempts < 3 else { throw SwitchProblem.writeFailed }
+                attempts += 1
+                data = latest
+                apps = try TrackedApps(data: data)
+                before = apps.isAllowed
+                try change(&apps)
+            }
             isAllowed = before
             let wanted = apps.isAllowed
             guard wanted != before else {

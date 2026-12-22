@@ -55,6 +55,8 @@ final class FakeStore: SwitchStore {
     var writes = 0
     /// Runs once, between a write and the read that checks it.
     var afterWrite: (() -> Void)?
+    /// Runs after the next read, for a change that MenuMan's read just missed. It stays if it returns true.
+    var afterRead: (() -> Bool)?
     private(set) var onChange: (() -> Void)?
     var hasAccess: Bool { problem != .noAccess }
 
@@ -64,7 +66,9 @@ final class FakeStore: SwitchStore {
 
     func read() throws -> Data {
         if let problem { throw problem }
-        return data
+        let read = data
+        if afterRead?() != true { afterRead = nil }
+        return read
     }
 
     func write(_ data: Data) throws {

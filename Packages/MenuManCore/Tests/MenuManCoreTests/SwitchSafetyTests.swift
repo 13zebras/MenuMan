@@ -69,6 +69,65 @@ final class SwitchSafetyTests {
         #expect(switches.group(of: caffeine) == .visible)
     }
 
+    /// Changes the stored switches right after the read that a move starts its write from: its second read.
+    private func change(_ store: FakeStore, afterReadOfMoveTo data: Data) {
+        var reads = 0
+        store.afterRead = {
+            reads += 1
+            if reads == 2 { store.data = data }
+            return reads < 2
+        }
+    }
+
+    @Test
+    func `a switch and a record that macOS changes between MenuMan's read and its write are kept`() throws {
+        let added = "com.example.added"
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches
+        var newer = try TrackedApps(data: tracked([caffeine, timer, added]))
+        newer.setAllowed(false, for: timer)
+        try change(install.store, afterReadOfMoveTo: newer.data())
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.problem == nil)
+        #expect(try TrackedApps(data: install.store.data).isAllowed == [caffeine: false, timer: false, added: true])
+        #expect(install.store.writes == 1)
+        #expect(switches.restore())
+        #expect(try TrackedApps(data: install.store.data).isAllowed == [caffeine: true, timer: false, added: true])
+    }
+
+    @Test
+    func `an app that is turned off elsewhere between MenuMan's read and its write isn't turned on at quit`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches
+        change(install.store, afterReadOfMoveTo: fixture(caffeine: false))
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.problem == nil)
+        #expect(switches.restore())
+        #expect(install.store.writes == 0)
+        try install.expectStored(caffeine: false, timer: true)
+    }
+
+    @Test
+    func `switches that keep changing elsewhere are left alone, until a retry`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
+        var timerOn = true
+        store.afterRead = {
+            timerOn.toggle()
+            store.data = fixture(timer: timerOn)
+            return true
+        }
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.problem == .writeFailed)
+        #expect(store.writes == 0)
+
+        store.afterRead = nil
+        switches.retry()
+        #expect(switches.problem == nil)
+        try install.expectStored(caffeine: false, timer: timerOn)
+        // A crash: only the write that happened left something to restore.
+        install.relaunch()
+        #expect(install.switches.restore())
+        try install.expectStored(caffeine: true, timer: timerOn)
+    }
+
     @Test(arguments: [true, false])
     func `a switch stays as it is until MenuMan has saved that it must restore it`(retried: Bool) throws {
         let defaults = try defaults()
