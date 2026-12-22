@@ -232,8 +232,9 @@ extension MenuBarSwitches {
         let current = apps.isAllowed
         for id in listed {
             guard let allowed = current[id] else { continue }
-            // A switch-off in System Settings dismisses the whole reveal until the last matching rule ends.
-            if !allowed, isAllowed[id] == true, matches[id] != nil { dismissed.insert(id) }
+            // A switch-off in System Settings dismisses the whole reveal until the last matching rule ends. While
+            // the lists win, the user didn't do it.
+            if !listsWin, !allowed, isAllowed[id] == true, matches[id] != nil { dismissed.insert(id) }
             let show = temporarilyShown(id)
             guard show != allowed else { continue }
             if show {
