@@ -181,6 +181,30 @@ final class SwitchSafetyTests {
     }
 
     @Test
+    func `an app that is turned on elsewhere between MenuMan's read and its write of another app is visible`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches
+        switches.move(timer, to: .hidden)
+        change(install.store, afterReadOfMoveTo: fixture())
+        switches.move(caffeine, to: .hidden)
+        #expect(switches.problem == nil)
+        #expect(switches.group(of: timer) == .visible)
+        try install.expectStored(caffeine: false, timer: true)
+        #expect(switches.restore())
+        try install.expectStored(caffeine: true, timer: true)
+    }
+
+    @Test
+    func `a pick survives a change elsewhere between MenuMan's read and its write`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches
+        switches.move(caffeine, to: .hidden)
+        change(install.store, afterReadOfMoveTo: fixture(caffeine: false, timer: false))
+        #expect(switches.showForPick(caffeine))
+        try install.expectStored(caffeine: true, timer: false)
+        #expect(switches.restore())
+        try install.expectStored(caffeine: true, timer: false)
+    }
+
+    @Test
     func `switches that keep changing elsewhere are left alone, until a retry`() throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         var timerOn = true

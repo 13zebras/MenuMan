@@ -210,7 +210,8 @@ extension MenuBarSwitches {
     private func takeOutsideChanges(from current: [String: Bool]) {
         // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
         hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || current[$0] != true }
-        if let picked, current[picked] != true {
+        // Before the write of a pick, its switch is still off.
+        if let picked, isAllowed[picked] == true, current[picked] != true {
             // Respect an outside switch-off, even when we quit.
             if current[picked] == false { toTurnOn.remove(picked) }
             clearPick()
@@ -250,29 +251,41 @@ extension MenuBarSwitches {
         }
     }
 
+    /// Reads the switches, and lets `change` edit them, on the data that a write can start from.
+    /// - Returns: The edited switches, and what they were at the last read.
+    private func edited(
+        by change: (inout TrackedApps) throws -> Void,
+    ) throws -> (apps: TrackedApps, before: [String: Bool]) {
+        var data = try store.read()
+        var apps = try TrackedApps(data: data)
+        var before = apps.isAllowed
+        // Whatever reads first, the lists must not undo an outside change to a switch written without a check.
+        if unchecked, !listsWin { takeOutsideChanges(from: before) }
+        unchecked = false
+        let recorded = (toTurnOn, toTurnOff)
+        try change(&apps)
+        // A write replaces the records of every app. One made from an old read would undo what macOS did since.
+        for attempt in 1 ... 3 {
+            guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
+            // Nothing was written, so there is no more to restore than before.
+            toTurnOn.formIntersection(recorded.0)
+            toTurnOff.formIntersection(recorded.1)
+            guard attempt < 3 else { throw SwitchProblem.writeFailed }
+            // What differs from the read before is an outside change, as after a report.
+            isAllowed = before
+            data = latest
+            apps = try TrackedApps(data: data)
+            before = apps.isAllowed
+            if !listsWin { takeOutsideChanges(from: before) }
+            try change(&apps)
+        }
+        return (apps, before)
+    }
+
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) throws -> Void) {
         do {
-            var data = try store.read()
-            var apps = try TrackedApps(data: data)
-            var before = apps.isAllowed
-            // Whatever reads first, the lists must not undo an outside change to a switch written without a check.
-            if unchecked, !listsWin { takeOutsideChanges(from: before) }
-            unchecked = false
-            let recorded = (toTurnOn, toTurnOff)
-            try change(&apps)
-            // A write replaces the records of every app. One made from an old read would undo what macOS did since.
-            for attempt in 1 ... 3 {
-                guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
-                // Nothing was written, so there is no more to restore than before.
-                toTurnOn.formIntersection(recorded.0)
-                toTurnOff.formIntersection(recorded.1)
-                guard attempt < 3 else { throw SwitchProblem.writeFailed }
-                data = latest
-                apps = try TrackedApps(data: data)
-                before = apps.isAllowed
-                try change(&apps)
-            }
+            let (apps, before) = try edited(by: change)
             isAllowed = before
             let wanted = apps.isAllowed
             guard wanted != before else {
