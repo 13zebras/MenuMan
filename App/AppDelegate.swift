@@ -141,8 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A second signal would open a second alert.
         terminationSignal?.cancel()
         if !restored {
-            // This can't hold up a logout or a restart. macOS 27.3 asks an agent app to quit only after the point of
-            // no return, and ends the session within a second, with the alert still open (13Z-1013).
+            // In macOS 27.3 VM tests, macOS asked MenuMan to quit after the point of no return. Logout and restart
+            // continued with the alert still open (13Z-1013).
             let alert = NSAlert()
             alert.messageText = "\(MenuManApp.name) couldn’t restore all menu bar switches"
             alert.informativeText = """
