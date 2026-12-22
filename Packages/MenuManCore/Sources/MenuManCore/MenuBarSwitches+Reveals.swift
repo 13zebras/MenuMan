@@ -10,7 +10,7 @@ public extension MenuBarSwitches {
         isShowingEverything = show
         if !show { switchesChanged() }
         // On the way out, the call above can already have tried the hide, and failed.
-        if !applyWithRetry(afterFailedWrite: !show && updateProblem == .writeFailed) {
+        if !applyWithRetry(afterFailedWrite: !show && writeFailed) {
             isShowingEverything = !show
             failedToggle = true
             // A write that worked in part leaves switches of both modes.
@@ -21,7 +21,10 @@ public extension MenuBarSwitches {
                 stuck = nil
             }
             // A problem with reading stays, for the warning and the permissions.
-            if updateProblem == .writeFailed { updateProblem = nil }
+            if updateProblem == .writeFailed {
+                updateProblem = nil
+                writeFailed = false
+            }
         }
     }
 
@@ -66,9 +69,9 @@ extension MenuBarSwitches {
     @discardableResult
     func applyWithRetry(afterFailedWrite failed: Bool = false) -> Bool {
         applyLists()
-        guard failed || updateProblem == .writeFailed else { return true }
+        guard failed || writeFailed else { return true }
         // Another writer can overwrite a whole batch of switches.
-        if updateProblem == .writeFailed { applyLists() }
+        if writeFailed { applyLists() }
         return updateProblem == nil
     }
 }

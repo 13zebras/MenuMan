@@ -248,10 +248,15 @@ final class SwitchSafetyTests {
         try install.expectStored(caffeine: true, timer: timerOn)
     }
 
-    /// - Parameter show: False adds a change elsewhere that isn't reported yet. The toggle then tries the hide already
-    ///   while it takes that change in.
-    @Test(arguments: [true, false])
-    func `a toggle rolls back after a write that failed, also when no read works after it`(show: Bool) throws {
+    /// - Parameters:
+    ///   - show: False adds a change elsewhere that isn't reported yet. The toggle then tries the hide already while
+    ///     it takes that change in.
+    ///   - noAccess: Whether the folder grant goes away before the write, so that no error says that a write failed.
+    @Test(arguments: [true, false], [false, true])
+    func `a toggle rolls back after a write that failed, also when no read works after it`(
+        show: Bool, noAccess: Bool,
+    ) throws {
+        let readProblem: SwitchProblem = noAccess ? .noAccess : .unreadable
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         switches.move(caffeine, to: .hidden)
         var rule = ShowRules()
@@ -261,16 +266,16 @@ final class SwitchSafetyTests {
             switches.setShowingEverything(true)
             store.data = fixture(timer: false)
         }
-        store.writeProblem = .writeFailed
+        store.writeProblem = noAccess ? .noAccess : .writeFailed
         // The read that checks the write fails, and so does the read of the retry.
         store.afterWrite = {
             // The reveal turns the switch on all the same.
             if show { store.data = fixture() }
-            store.problem = .unreadable
+            store.problem = readProblem
         }
         switches.setShowingEverything(show)
         #expect(switches.isShowingEverything == !show)
-        #expect(switches.problem == .unreadable)
+        #expect(switches.problem == readProblem)
         try install.expectStored(caffeine: true, timer: show)
 
         store.problem = nil
@@ -283,7 +288,9 @@ final class SwitchSafetyTests {
         #expect(switches.isShowingEverything == show && switches.problem == nil)
         try install.expectStored(caffeine: show, timer: show)
     }
+}
 
+extension SwitchSafetyTests {
     @Test(arguments: [true, false])
     func `a switch stays as it is until MenuMan has saved that it must restore it`(retried: Bool) throws {
         let defaults = try defaults()
@@ -305,9 +312,7 @@ final class SwitchSafetyTests {
         #expect(install.switches.restore())
         try install.expectStored(caffeine: true, timer: true)
     }
-}
 
-extension SwitchSafetyTests {
     @Test
     func `an unrelated switch change doesn't save the Hidden list from launch arguments`() throws {
         let defaults = try defaults()

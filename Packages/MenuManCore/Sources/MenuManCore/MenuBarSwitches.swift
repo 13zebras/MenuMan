@@ -34,6 +34,8 @@ public final class MenuBarSwitches {
     /// A background refresh can fix the switches without retrying a toggle that rolled back.
     public var problem: SwitchProblem? { updateProblem ?? (failedToggle ? .writeFailed : nil) }
     var updateProblem: SwitchProblem?
+    /// Whether the last update failed at a write. Without access, `updateProblem` doesn't say so.
+    var writeFailed = false
     var failedToggle = false
     /// Set while the switches can differ from the lists for a reason that is no decision of the user: after sleep, a
     /// toggle that rolled back, and a write with an unknown result. Until a read shows the lists applied, they win.
@@ -299,6 +301,7 @@ extension MenuBarSwitches {
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) throws -> Void) {
         stuck = nil
+        writeFailed = false
         do {
             let (apps, before) = try edited(by: change)
             isAllowed = before
@@ -310,6 +313,7 @@ extension MenuBarSwitches {
                 return
             }
             let saved = Result { try store.write(apps.data()) }
+            if case .failure = saved { writeFailed = true }
             let now: [String: Bool]
             do {
                 now = try TrackedApps(data: store.read()).isAllowed
@@ -339,6 +343,7 @@ extension MenuBarSwitches {
             updateProblem = nil
         } catch {
             let problem = error as? SwitchProblem ?? .writeFailed
+            if problem == .writeFailed { writeFailed = true }
             log.error("\(problem.localizedDescription, privacy: .public)")
             updateProblem = problem
         }
