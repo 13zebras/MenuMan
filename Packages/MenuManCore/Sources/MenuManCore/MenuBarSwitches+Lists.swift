@@ -29,6 +29,11 @@ public extension MenuBarSwitches {
         return alwaysHidden.contains(bundleID) ? .alwaysHidden : .visible
     }
 
+    /// Whether macOS has no switch for an app. Without a read of the switches, nobody knows.
+    internal func hasNoSwitch(_ bundleID: String) -> Bool {
+        isAllowed[bundleID] == nil && problem != .noAccess && problem != .unreadable
+    }
+
     /// Whether an app may be in Hidden or Always Hidden. Control Center also shows the recording and microphone
     /// indicators, and MenuMan's own icon opens the hidden bar.
     nonisolated static func canHide(_ bundleID: String, ownBundleID: String?) -> Bool {

@@ -317,9 +317,11 @@ private struct AppLists: View {
         let off = app.group == .visible && switches.isAllowed[app.id] == false
         let offLabel = switches.isWaitingToShow(app.id) ? "Still off" : "Off in System Settings"
         let index = app.group == .hidden ? rows.firstIndex(where: { $0.id == app.id }) : nil
+        let waiting = "Waiting for menu bar switch"
         let status = [
             app.isNew ? "New" : nil,
             off ? offLabel : nil,
+            app.isWaitingForSwitch ? waiting : nil,
             app.isInstalled ? nil : "Not installed",
             index.map { "Hidden, \($0 + 1) of \(rows.count)" },
         ].compactMap(\.self).joined(separator: ", ")
@@ -330,30 +332,17 @@ private struct AppLists: View {
                 Spacer()
                 if app.isNew { Text("New").font(.caption.bold()).foregroundStyle(.tint) }
                 if off { Text(offLabel).font(.caption).foregroundStyle(.secondary) }
+                if app.isWaitingForSwitch {
+                    Text(waiting).font(.caption).foregroundStyle(.secondary)
+                        .help("macOS has no switch for \(app.name) yet. Its icon stays in the menu bar until then.")
+                }
                 if !app.isInstalled { Text("Not installed").font(.caption).foregroundStyle(.secondary) }
             }
             .contentShape(Rectangle())
             .draggable(DraggedApp(source: dragSource, bundleID: app.id))
             if index != nil { ShowRulesButton(app: app, apps: apps, switches: switches) }
             Menu {
-                if app.group != .visible {
-                    Button("Move to Visible") { switches.move(app.id, to: .visible) }
-                } else if off || app.isNew {
-                    Button(off ? "Turn On in Menu Bar" : "Keep Visible") { switches.move(app.id, to: .visible) }
-                }
-                if app.group != .hidden {
-                    Button("Move to Hidden") { switches.move(app.id, to: .hidden) }
-                }
-                if app.group != .alwaysHidden {
-                    Button("Move to Always Hidden") { switches.move(app.id, to: .alwaysHidden) }
-                }
-                if let index {
-                    Divider()
-                    Button("Move Up") { switches.dropInHidden(app.id, at: index - 1, in: rows) }
-                        .disabled(index == 0)
-                    Button("Move Down") { switches.dropInHidden(app.id, at: index + 2, in: rows) }
-                        .disabled(index == rows.count - 1)
-                }
+                moves(of: app, off: off, index: index, in: rows)
             } label: {
                 Label("Move \(app.name)", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
             }
@@ -364,6 +353,28 @@ private struct AppLists: View {
             .fixedSize()
         }
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func moves(of app: MenuBarApp, off: Bool, index: Int?, in rows: [MenuBarApp]) -> some View {
+        if app.group != .visible {
+            Button("Move to Visible") { switches.move(app.id, to: .visible) }
+        } else if off || app.isNew {
+            Button(off ? "Turn On in Menu Bar" : "Keep Visible") { switches.move(app.id, to: .visible) }
+        }
+        if app.group != .hidden {
+            Button("Move to Hidden") { switches.move(app.id, to: .hidden) }
+        }
+        if app.group != .alwaysHidden {
+            Button("Move to Always Hidden") { switches.move(app.id, to: .alwaysHidden) }
+        }
+        if let index {
+            Divider()
+            Button("Move Up") { switches.dropInHidden(app.id, at: index - 1, in: rows) }
+                .disabled(index == 0)
+            Button("Move Down") { switches.dropInHidden(app.id, at: index + 2, in: rows) }
+                .disabled(index == rows.count - 1)
+        }
     }
 }
 

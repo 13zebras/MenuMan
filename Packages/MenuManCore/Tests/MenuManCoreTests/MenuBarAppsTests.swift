@@ -236,6 +236,27 @@ extension MenuBarAppsTests {
         #expect(apps.all.map(\.id).sorted() == [timer, caffeine])
     }
 
+    @Test
+    func `a running app in a hidden list waits for its switch, until macOS makes one`() async throws {
+        source.running = [app(untracked)]
+        source.iconOwners = [untracked]
+        let (apps, switches) = await launch()
+        let waiting = { apps.all.filter(\.isWaitingForSwitch).map(\.id) }
+        #expect(waiting().isEmpty, "A visible app waits for nothing")
+        switches.move(untracked, to: .alwaysHidden)
+        switches.move("com.example.stopped", to: .hidden)
+        #expect(waiting() == [untracked], "An app that doesn't run shows no icon")
+
+        store.problem = .unreadable
+        switches.applyLists()
+        #expect(waiting().isEmpty, "Without a read, nobody knows which switches there are")
+
+        store.problem = nil
+        try store.changeOutside(tracked([caffeine, timer, untracked]))
+        #expect(waiting().isEmpty)
+        #expect(switches.isAllowed[untracked] == false)
+    }
+
     @Test(arguments: [true, false])
     func `only an app that arrives after the first launch is new, until sorted`(show: Bool) async throws {
         source.installed[untracked] = "/Applications/New.app"
