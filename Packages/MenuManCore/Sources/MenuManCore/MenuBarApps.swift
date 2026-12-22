@@ -25,7 +25,7 @@ public struct MenuBarApp: Identifiable, Equatable, Sendable {
 
 /// Lists the apps that have menu bar icons: those that macOS has a switch for, and those that Accessibility finds.
 ///
-/// Apple's own items without a switch are left out, and so is MenuMan.
+/// Apple's own items without a switch are left out, and so are the apps that can't be hidden, such as MenuMan.
 @MainActor
 @Observable
 public final class MenuBarApps {
@@ -270,7 +270,7 @@ public final class MenuBarApps {
         bundleIDs.compactMap { bundleID in
             let url = url(of: bundleID, runningURLs), group = switches.group(of: bundleID)
             // Only a list keeps an app that isn't installed. The switch alone is what macOS keeps of a deleted app.
-            guard bundleID != ownBundleID, url != nil || group != .visible else { return nil }
+            guard canHide(bundleID), url != nil || group != .visible else { return nil }
             return MenuBarApp(
                 id: bundleID,
                 // A bundle ID keeps its ending, which can tell two apart.
@@ -297,7 +297,7 @@ public final class MenuBarApps {
         Set(switches.isAllowed.keys)
             .union(switches.hidden).union(switches.alwaysHidden)
             .union(withIcons.filter { runningURLs[$0] != nil })
-            .filter { $0 != ownBundleID }
+            .filter(canHide)
     }
 
     /// Nil for a deleted app. macOS keeps its switch for a while.
@@ -341,5 +341,11 @@ public final class MenuBarApps {
             Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)
             """)
         }
+    }
+}
+
+private extension MenuBarApps {
+    func canHide(_ bundleID: String) -> Bool {
+        MenuBarSwitches.canHide(bundleID, ownBundleID: ownBundleID)
     }
 }

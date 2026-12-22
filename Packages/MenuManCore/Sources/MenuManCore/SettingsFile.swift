@@ -84,12 +84,9 @@ public struct SettingsFile: Codable, Equatable, Sendable {
     private func validate(ownBundleID: String?) throws {
         var seen: Set<String> = []
         for app in hiddenApps + alwaysHiddenApps {
-            let id = app.lowercased()
-            // Control Center also shows the recording and microphone indicators.
-            guard !id.isEmpty, id != ownBundleID?.lowercased(), !id.hasPrefix("com.apple.controlcenter"),
-                  id != "com.apple.systemuiserver"
+            guard MenuBarSwitches.canHide(app, ownBundleID: ownBundleID)
             else { throw SettingsFileError("“\(app)” can’t be hidden.") }
-            guard seen.insert(id).inserted else {
+            guard seen.insert(app.lowercased()).inserted else {
                 throw SettingsFileError("“\(app)” is in the lists more than once.")
             }
         }

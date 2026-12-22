@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store: ControlCenterStore(folder: URL.libraryDirectory.appending(
             path: "Group Containers/group.com.apple.controlcenter/Library/Preferences",
         )),
-        defaults: .standard,
+        defaults: .standard, ownBundleID: Bundle.main.bundleIdentifier,
     )
     private(set) lazy var apps = MenuBarApps(
         switches: switches, source: WorkspaceApps(), ownBundleID: Bundle.main.bundleIdentifier,

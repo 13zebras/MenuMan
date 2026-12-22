@@ -81,16 +81,21 @@ public final class MenuBarSwitches {
 
     @ObservationIgnored let store: any SwitchStore
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let ownBundleID: String?
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "switches",
     )
 
-    public init(store: any SwitchStore, defaults: UserDefaults) {
+    /// - Parameter ownBundleID: MenuMan's, which can't be hidden.
+    public init(store: any SwitchStore, defaults: UserDefaults, ownBundleID: String? = nil) {
         self.store = store
         self.defaults = defaults
-        let ids = defaults.stringArray(forKey: Keys.hidden) ?? []
+        self.ownBundleID = ownBundleID
+        // A saved list can hold what Settings and an import refuse.
+        let saved = { (defaults.stringArray(forKey: $0) ?? []).filter { Self.canHide($0, ownBundleID: ownBundleID) } }
+        let ids = saved(Keys.hidden)
         hidden = ids
-        alwaysHidden = defaults.stringArray(forKey: Keys.alwaysHidden) ?? []
+        alwaysHidden = saved(Keys.alwaysHidden)
         toTurnOn = Set(defaults.stringArray(forKey: Keys.toTurnOn) ?? [])
         toTurnOff = Set(defaults.stringArray(forKey: Keys.toTurnOff) ?? [])
         waitingToShow = Set(defaults.stringArray(forKey: Keys.waitingToShow) ?? [])
@@ -134,6 +139,7 @@ extension MenuBarSwitches {
     }
 
     private func move(_ bundleID: String, to group: Group, before following: ArraySlice<MenuBarApp>) {
+        guard group == .visible || canHide(bundleID) else { return }
         sorted?.insert(bundleID)
         if group != .visible { waitingToShow.remove(bundleID) }
         // An outside change may not be reported yet. The lists would undo it otherwise.
@@ -278,7 +284,8 @@ extension MenuBarSwitches {
 
     private func applyVisibility(in apps: inout TrackedApps) throws {
         let recorded = (toTurnOn, toTurnOff)
-        let listed = Set(hidden + alwaysHidden)
+        // The last check before a switch goes off, however the app got into a list.
+        let listed = Set(hidden + alwaysHidden).filter(canHide)
         for id in toTurnOn.union(waitingToShow).subtracting(listed) {
             apps.setAllowed(true, for: id)
         }
@@ -375,6 +382,7 @@ public extension MenuBarSwitches {
     func setLists(
         hidden newHidden: [String], alwaysHidden newAlwaysHidden: [String], rules: [String: ShowRules] = [:],
     ) {
+        let newHidden = newHidden.filter(canHide), newAlwaysHidden = newAlwaysHidden.filter(canHide)
         let listed = Set(newHidden + newAlwaysHidden)
         let removed = Set(hidden + alwaysHidden).subtracting(listed)
         failedToggle = false

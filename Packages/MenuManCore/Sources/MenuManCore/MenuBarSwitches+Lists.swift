@@ -18,4 +18,16 @@ public extension MenuBarSwitches {
         if hidden.contains(bundleID) { return .hidden }
         return alwaysHidden.contains(bundleID) ? .alwaysHidden : .visible
     }
+
+    /// Whether an app may be in Hidden or Always Hidden. Control Center also shows the recording and microphone
+    /// indicators, and MenuMan's own icon opens the hidden bar.
+    nonisolated static func canHide(_ bundleID: String, ownBundleID: String?) -> Bool {
+        let id = bundleID.lowercased()
+        return !id.isEmpty && id != ownBundleID?.lowercased() && !id.hasPrefix("com.apple.controlcenter")
+            && id != "com.apple.systemuiserver"
+    }
+
+    internal func canHide(_ bundleID: String) -> Bool {
+        Self.canHide(bundleID, ownBundleID: ownBundleID)
+    }
 }
