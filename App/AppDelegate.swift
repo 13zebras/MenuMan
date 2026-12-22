@@ -114,11 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         emptyMenuBarClicks?.noteAction()
         // No menu opens here, so nothing else would notice a permission that was taken away.
         permissions.check()
+        // Also for a click that closes the bar, or has closed it already.
+        apps.barToggled(byClick: click != nil)
         if let click, hiddenBar.dismissedByClick(click) { return }
         if hiddenBar.isVisible {
             hiddenBar.close()
         } else {
-            apps.barOpened(byClick: click != nil)
             hiddenBar.show(
                 on: screen, centeredAt: anchorX, apps: apps, preferences: preferences, keyboard: click == nil,
             )

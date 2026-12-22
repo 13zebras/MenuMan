@@ -220,9 +220,9 @@ public final class MenuBarApps {
         pickMessage = nil
     }
 
-    /// A click that opens the bar has closed a picked menu that was still open, also when that closing is never
-    /// reported. A window can stay open under the click, and the shortcut opens the bar beside a menu.
-    public func barOpened(byClick: Bool) {
+    /// A click that opens or closes the bar has closed a picked menu that was still open, also when that closing is
+    /// never reported. A window can stay open under the click, and the shortcut works beside a menu.
+    public func barToggled(byClick: Bool) {
         if byClick, openItem == .menu { cancelPick() }
     }
 

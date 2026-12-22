@@ -150,17 +150,39 @@ extension MenuBarAppsTests {
             #expect(!apps.isPicking, "The time of a later bar runs")
             #expect(apps.menuTakesEscape(barHasKeyboard: true), "The shortcut can open the bar beside the menu")
             #expect(!apps.menuTakesEscape(barHasKeyboard: false), "The bar gets Escape when it loses the keyboard")
-            apps.barOpened(byClick: false)
+            apps.barToggled(byClick: false)
             #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
         }
 
         // That click closed the menu. A window stays open under it.
-        apps.barOpened(byClick: true)
+        apps.barToggled(byClick: true)
         #expect(apps.pickedMenuMayBeOpen == !menu)
         #expect(switches.isAllowed[caffeine] == !menu)
         apps.pick(apps.hidden[1]) { Issue.record("Opened a stopped app") }
         #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
         #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    /// The bar can stay open after a pick. The click on MenuMan's icon that closes it then closes the menu too.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func `a click that closes the bar of a pick ends a menu without a reported closing, and keeps a window`(
+        menu: Bool,
+    ) async {
+        let (apps, switches) = await hideCaffeine()
+        let events = source.events.continuation
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        events.yield(menu ? .opened : .openedWindow)
+        var opened = false
+        apps.pick(apps.hidden[0]) { opened = true }
+        while !opened {
+            await Task.yield()
+        }
+        apps.barToggled(byClick: true)
+        apps.barClosed()
+        #expect(apps.pickedMenuMayBeOpen == !menu)
+        #expect(switches.isAllowed[caffeine] == !menu)
+        apps.cancelPick()
     }
 
     /// Other icons must keep their places only until the press. A menu can stay open for minutes.
@@ -268,7 +290,7 @@ extension MenuBarAppsTests {
         while !opened {
             await Task.yield()
         }
-        apps.barOpened(byClick: true)
+        apps.barToggled(byClick: true)
         #expect(apps.pickedMenuMayBeOpen == window)
         #expect(switches.isAllowed[caffeine] == window)
         events.yield(.closed)
