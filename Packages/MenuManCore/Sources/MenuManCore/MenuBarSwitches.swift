@@ -38,6 +38,9 @@ public final class MenuBarSwitches {
     /// Set while the switches can differ from the lists for a reason that is no decision of the user: after sleep, a
     /// toggle that rolled back, and a write with an unknown result. Until a read shows the lists applied, they win.
     var listsWin = false
+    /// The switches as read after a write that left them unlike the lists. While the lists win, a report of the same
+    /// switches is no reason to write again: that would never end.
+    var stuck: [String: Bool]?
     /// Whether the last write worked, but the read that checks it failed. `isAllowed` then holds what was written.
     var unchecked = false
 
@@ -199,8 +202,8 @@ extension MenuBarSwitches {
 
     func switchesChanged() {
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
-        if !listsWin, updateProblem == nil || updateProblem == .writeFailed,
-           let current = try? TrackedApps(data: store.read()).isAllowed, current == isAllowed
+        if updateProblem == nil || updateProblem == .writeFailed,
+           let current = try? TrackedApps(data: store.read()).isAllowed, current == (listsWin ? stuck : isAllowed)
         { return }
         update { apps in
             if !listsWin { takeOutsideChanges(from: apps.isAllowed) }
@@ -295,6 +298,7 @@ extension MenuBarSwitches {
 
     /// Reads the switches, lets `change` edit them, and saves them if they differ.
     private func update(_ change: (inout TrackedApps) throws -> Void) {
+        stuck = nil
         do {
             let (apps, before) = try edited(by: change)
             isAllowed = before
@@ -325,9 +329,10 @@ extension MenuBarSwitches {
             // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it, as
             // the user's decision. While the lists win, it is none.
             isAllowed = listsWin ? now : wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
-            // They win until every switch is as they want it. Trying again after a write without effect would never
-            // end.
-            if !applied || now == wanted { listsWin = false }
+            // They win until every switch is as they want it, also after a write without effect: what macOS turns on
+            // next is no more the user's decision than what it turned on before.
+            if now == wanted { listsWin = false }
+            if !applied { stuck = now }
             try saved.get()
             guard applied else { throw SwitchProblem.writeFailed }
             log.notice("Switches changed: \(LogDetail.text(changed), privacy: .public)")

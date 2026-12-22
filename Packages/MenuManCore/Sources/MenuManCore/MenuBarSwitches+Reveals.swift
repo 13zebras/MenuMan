@@ -15,7 +15,11 @@ public extension MenuBarSwitches {
             failedToggle = true
             // A write that worked in part leaves switches of both modes.
             applyLists()
-            if updateProblem != nil { listsWin = true }
+            if updateProblem != nil {
+                listsWin = true
+                // The next report tries once more.
+                stuck = nil
+            }
             // A problem with reading stays, for the warning and the permissions.
             if updateProblem == .writeFailed { updateProblem = nil }
         }

@@ -336,4 +336,29 @@ extension SwitchSafetyTests {
         #expect(switches.hidden == [caffeine, timer])
         #expect(switches.showRules == [timer: rule])
     }
+
+    @Test
+    func `the lists still win after sleep when macOS turns on a switch after writes without effect`() throws {
+        let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
+        var rule = ShowRules()
+        rule.frontmost = true
+        switches.setLists(hidden: [caffeine, timer], alwaysHidden: [], rules: [timer: rule])
+        switches.pause()
+        // macOS turns one switch on during the sleep, and ignores the write at the wake, and its retry.
+        store.data = fixture(timer: false)
+        store.ignoresWrites = true
+        switches.applyWithRetry()
+        #expect(switches.problem == .writeFailed)
+        #expect(store.writes == 3)
+        store.reportChange()
+        #expect(store.writes == 3, "The same switches are no reason to write again")
+
+        // Then it turns the other one on.
+        store.ignoresWrites = false
+        store.changeOutside(fixture())
+        try install.expectStored(caffeine: false, timer: false)
+        #expect(switches.hidden == [caffeine, timer])
+        #expect(switches.showRules == [timer: rule])
+        #expect(switches.problem == nil)
+    }
 }
