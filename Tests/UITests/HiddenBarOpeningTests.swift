@@ -45,8 +45,12 @@ final class HiddenBarOpeningTests: XCTestCase {
     @MainActor
     func testTheIconAnEmptyClickAndTheShortcutOpenAndCloseTheBar() {
         let app = XCUIApplication()
-        // No app is hidden, so the bar shows one line of text.
-        app.launchArguments = ["-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-hiddenBarShortcut", shortcut]
+        // No app is hidden, and the Mac's saved settings may add the Text Input entry. Without it, the bar shows one
+        // line of text.
+        app.launchArguments = [
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "()", "-hiddenBarShortcut", shortcut,
+            "-showsTextInput", "NO",
+        ]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]

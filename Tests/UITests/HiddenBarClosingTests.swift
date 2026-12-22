@@ -13,7 +13,7 @@ final class HiddenBarClosingTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", hidden, "-hiddenBarShortcut", shortcut,
-            "-hiddenBarClosing", "<dict>\(closing)</dict>",
+            "-hiddenBarClosing", "<dict>\(closing)</dict>", "-showsTextInput", "NO",
         ]
         app.launch()
         return app
