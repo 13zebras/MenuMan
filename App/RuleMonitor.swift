@@ -12,8 +12,7 @@ final class RuleMonitor {
     private var observation: Task<Void, Never>?
     private var front: NSKeyValueObservation?
     private var power: CFRunLoopSource?
-    private var menus: [pid_t: Task<Void, Never>] = [:]
-    private var open: [pid_t: String] = [:]
+    private lazy var menus = MenuWatcher { [weak self] in self?.evaluate() }
     private var launches: [pid_t: Date] = [:]
 
     init(switches: MenuBarSwitches, apps: MenuBarApps) {
@@ -57,9 +56,7 @@ final class RuleMonitor {
         expiry = nil
         if let power { CFRunLoopSourceInvalidate(power) }
         power = nil
-        for task in menus.values { task.cancel() }
-        menus.removeAll()
-        open.removeAll()
+        menus.watch([])
     }
 
     private func frontChanged() {
@@ -71,7 +68,8 @@ final class RuleMonitor {
             // Ignore apps the user passes through while switching. A menu bar change takes about 0.6 s to settle.
             guard await (try? Task.sleep(for: .milliseconds(700))) != nil, !Task.isCancelled else { return }
             conditions.frontmost = id
-            evaluate()
+            // Also tries again to watch the menus of an app that didn't answer before.
+            refresh()
         }
     }
 
@@ -102,39 +100,12 @@ final class RuleMonitor {
             return (app.bundleID, date)
         }, uniquingKeysWith: max)
         launches = dates
-        let watched = running.filter { apps.hasAccessibility && switches.showRules[$0.bundleID] != nil }
-        let pids = Set(watched.map(\.processID))
-        for pid in menus.keys where !pids.contains(pid) {
-            menus.removeValue(forKey: pid)?.cancel()
-            open[pid] = nil
-        }
-        for app in watched where menus[app.processID] == nil {
-            menus[app.processID] = Task { await watchMenus(in: app) }
-        }
+        menus.watch(running.filter { apps.hasAccessibility && switches.showRules[$0.bundleID] != nil })
         evaluate(resuming: resuming)
     }
 
-    private func watchMenus(in app: RunningApp) async {
-        // A newly launched app may refuse Accessibility notifications until it finishes starting up.
-        for delay in [0, 250, 750, 1500, 3000] {
-            guard await (try? Task.sleep(for: .milliseconds(delay))) != nil, !Task.isCancelled else { return }
-            for await event in WorkspaceApps.menuEvents(in: app.processID) {
-                guard !Task.isCancelled else { return }
-                switch event {
-                case .opened: open[app.processID] = app.bundleID
-                case .closed: open[app.processID] = nil
-                default: continue
-                }
-                evaluate()
-            }
-            // No `closed` can follow once the events end, and the icon would stay.
-            guard !Task.isCancelled else { return }
-            if open.removeValue(forKey: app.processID) != nil { evaluate() }
-        }
-    }
-
     private func evaluate(resuming: Bool = false) {
-        conditions.openMenus = Set(open.values)
+        conditions.openMenus = menus.openMenus
         let now = Date.now
         switches.updateRules(conditions, now: now, resuming: resuming)
         expiry?.cancel()
