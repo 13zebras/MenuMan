@@ -309,6 +309,19 @@ final class SwitchSafetyTests {
 
 extension SwitchSafetyTests {
     @Test
+    func `an unrelated switch change doesn't save the Hidden list from launch arguments`() throws {
+        let defaults = try defaults()
+        defaults.set([caffeine], forKey: "hiddenApps")
+        let install = SettingsInstall(defaults: defaults)
+        // As with -hiddenApps, the list in memory differs from the one on disk.
+        defaults.set([], forKey: "hiddenApps")
+        install.store.changeOutside(fixture(caffeine: false, timer: false))
+        #expect(install.switches.isAllowed[timer] == false)
+        #expect(install.switches.hidden == [caffeine])
+        #expect(defaults.stringArray(forKey: "hiddenApps") == [])
+    }
+
+    @Test
     func `the lists win after sleep, also for a switch that macOS turns on while MenuMan writes`() throws {
         let install = try SettingsInstall(defaults: defaults()), switches = install.switches, store = install.store
         var rule = ShowRules()

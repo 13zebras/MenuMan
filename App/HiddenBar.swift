@@ -40,7 +40,6 @@ final class HiddenBar: NSObject {
         panel.level = .popUpMenu
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.becomesKeyOnlyIfNeeded = true
-        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear

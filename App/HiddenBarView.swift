@@ -30,9 +30,15 @@ struct HiddenBarView: View, Equatable {
     let bar: HiddenBar
     /// The entry that the keyboard has chosen.
     var selection: Int?
+    @State private var hoveredID: String?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        (lhs.entries, lhs.style, lhs.spacing, lhs.message, lhs.bar, lhs.selection)
+            == (rhs.entries, rhs.style, rhs.spacing, rhs.message, rhs.bar, rhs.selection)
+    }
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: style == .vertical ? .leading : .center) {
             if let message { Text(message).foregroundStyle(.secondary) }
             if entries.isEmpty {
                 Text("No hidden apps").foregroundStyle(.secondary).padding(4)
@@ -46,15 +52,29 @@ struct HiddenBarView: View, Equatable {
                             .scrollClipDisabled(style == .horizontal)
                             // A long bar shows only a part, and the keyboard can choose an entry outside it.
                             .onChange(of: selection, initial: true) {
-                                if let selection, entries.indices.contains(selection) {
-                                    proxy.scrollTo(entries[selection].id)
-                                }
+                                if let chosenID { proxy.scrollTo(chosenID) }
                             }
                     }
                 }
+                if style == .horizontal { rowLabel }
             }
         }
         .padding(8)
+    }
+
+    private var rowLabel: some View {
+        let namedID = hoveredID ?? chosenID
+        // Reserve the widest name so the panel stays still as the pointer moves.
+        return ZStack {
+            ForEach(entries) { entry in
+                Text(entry.name).opacity(namedID == entry.id ? 1 : 0)
+            }
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .onChange(of: selection) {
+            if selection != nil { hoveredID = nil }
+        }
     }
 
     @ViewBuilder private var items: some View {
@@ -72,29 +92,37 @@ struct HiddenBarView: View, Equatable {
                     }
                     .buttonStyle(.plain)
                     .background(highlight(entry), in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityAddTraits(isChosen(entry) ? .isSelected : [])
+                    .accessibilityAddTraits(chosenID == entry.id ? .isSelected : [])
                 }
             }
         case .horizontal:
             HStack(spacing: spacing.points) {
                 ForEach(entries) { entry in
                     Button { bar.pick(entry) } label: {
-                        icon(entry).accessibilityLabel(entry.name).help(entry.name)
+                        icon(entry).accessibilityLabel(entry.name)
                     }
                     .buttonStyle(.plain)
                     .background(highlight(entry), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
-                    .accessibilityAddTraits(isChosen(entry) ? .isSelected : [])
+                    .accessibilityAddTraits(chosenID == entry.id ? .isSelected : [])
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active: hoveredID = entry.id
+                        case .ended:
+                            if hoveredID == entry.id { hoveredID = nil }
+                        }
+                    }
                 }
             }
         }
     }
 
-    private func isChosen(_ entry: HiddenBarEntry) -> Bool {
-        selection.map { entries.indices.contains($0) && entries[$0].id == entry.id } ?? false
+    private var chosenID: String? {
+        guard let selection, entries.indices.contains(selection) else { return nil }
+        return entries[selection].id
     }
 
     private func highlight(_ entry: HiddenBarEntry) -> AnyShapeStyle {
-        isChosen(entry) ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)
+        chosenID == entry.id ? AnyShapeStyle(.selection) : AnyShapeStyle(.clear)
     }
 
     private func icon(_ entry: HiddenBarEntry) -> some View {

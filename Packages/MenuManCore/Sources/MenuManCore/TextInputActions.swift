@@ -58,6 +58,22 @@ public enum EmojiPicker {
     }
 }
 
+public enum KeyboardViewer {
+    /// Apple's input menu uses this private controller. Selecting the palette through TIS can succeed
+    /// without showing a window after login. Check the state first so a second pick never hides it.
+    @MainActor
+    public static func open() -> Bool {
+        let bundle = Bundle(path: "/System/Library/PrivateFrameworks/TextInputMenuUI.framework")
+        let toggle = NSSelectorFromString("toggle")
+        guard let controller = bundle?.classNamed("KeyboardViewerController") as? NSObject.Type,
+              controller.responds(to: NSSelectorFromString("isEnabled")),
+              controller.responds(to: toggle),
+              let enabled = (controller as AnyObject).value(forKey: "isEnabled") as? Bool else { return false }
+        if !enabled { _ = controller.perform(toggle) }
+        return true
+    }
+}
+
 public enum KeyboardSettings {
     @MainActor
     public static func open() {

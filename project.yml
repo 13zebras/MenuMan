@@ -58,6 +58,18 @@ targets:
           OTHER_CODE_SIGN_FLAGS: --timestamp
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
 
+  PickHang:
+    type: application
+    platform: macOS
+    sources:
+      - path: Tests/PickHang
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.13zebras.test.PickHang
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+
   MenuManUITests:
     type: bundle.ui-testing
     platform: macOS
@@ -89,6 +101,7 @@ schemes:
     build:
       targets:
         MenuMan: all
+        PickHang: [test]
     run:
       config: Debug
     test:
