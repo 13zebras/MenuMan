@@ -130,10 +130,56 @@ extension MenuBarAppsTests {
     }
 
     /// A bar that opens again must not hide an icon whose menu or window is still open. But that pick isn't its own.
-    @Test(.timeLimit(.minutes(1)))
-    func `a pick without a reported closing lasts until the next pick, and a later bar has time and Escape`() async {
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func `a pick without a reported closing lasts until a click opens the bar, or the next pick`(menu: Bool) async {
         let (apps, switches) = await hideCaffeine()
         switches.move(timer, to: .hidden)
+        let events = source.events.continuation
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        events.yield(menu ? .opened : .openedWindow)
+        var opened = false
+        apps.pick(apps.hidden[0]) { opened = true }
+        while !opened {
+            await Task.yield()
+        }
+        #expect(apps.isPicking && apps.menuTakesEscape(barHasKeyboard: false), "The bar of the pick waits for it")
+        // No closing is reported. The bar closes, the shortcut opens it beside the menu, and it closes again.
+        for _ in 1 ... 2 {
+            apps.barClosed()
+            #expect(!apps.isPicking, "The time of a later bar runs")
+            #expect(apps.menuTakesEscape(barHasKeyboard: true), "The shortcut can open the bar beside the menu")
+            #expect(!apps.menuTakesEscape(barHasKeyboard: false), "The bar gets Escape when it loses the keyboard")
+            apps.barOpened(byClick: false)
+            #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
+        }
+
+        // That click closed the menu. A window stays open under it.
+        apps.barOpened(byClick: true)
+        #expect(apps.pickedMenuMayBeOpen == !menu)
+        #expect(switches.isAllowed[caffeine] == !menu)
+        apps.pick(apps.hidden[1]) { Issue.record("Opened a stopped app") }
+        #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    /// Other icons must keep their places only until the press. A menu can stay open for minutes.
+    @Test(.timeLimit(.minutes(1)))
+    func `once a picked menu is open, another app's launch rule starts and ends without a reported closing`() async {
+        let (apps, switches) = await hideCaffeine()
+        switches.move(timer, to: .hidden)
+        var rule = ShowRules()
+        rule.launchSeconds = 10
+        switches.setRules(rule, for: timer)
+        let start = Date.now
+        var state = RuleConditions()
+        state.running[timer] = start
+        apps.sleepForPick = { delay in
+            guard delay == .milliseconds(700) else { return try await Task.sleep(for: delay) }
+            // The other app launches before the press. Its icon would move the target.
+            switches.updateRules(state, now: start)
+            #expect(switches.isAllowed[timer] == false)
+        }
         let events = source.events.continuation
         events.yield(.pressing(1))
         events.yield(.accepted)
@@ -143,19 +189,16 @@ extension MenuBarAppsTests {
         while !opened {
             await Task.yield()
         }
-        #expect(apps.isPicking && apps.menuTakesEscape(barHasKeyboard: false), "The bar of the pick waits for it")
-        // No closing is reported. The bar closes, opens again, and closes again.
-        for _ in 1 ... 2 {
-            apps.barClosed()
-            #expect(!apps.isPicking, "The time of a later bar runs")
-            #expect(apps.menuTakesEscape(barHasKeyboard: true), "The shortcut can open the bar beside the menu")
-            #expect(!apps.menuTakesEscape(barHasKeyboard: false), "The bar gets Escape when it loses the keyboard")
-            #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
-        }
+        #expect(switches.showReason(for: timer) == .launched)
+        #expect(switches.isAllowed[timer] == true)
 
-        apps.pick(apps.hidden[1]) { Issue.record("Opened a stopped app") }
-        #expect(!apps.isPicking && !apps.pickedMenuMayBeOpen)
-        #expect(switches.isAllowed[caffeine] == false)
+        switches.updateRules(state, now: start.addingTimeInterval(10))
+        #expect(switches.isAllowed[timer] == false)
+        #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
+        state.running[timer] = start.addingTimeInterval(20)
+        switches.updateRules(state, now: start.addingTimeInterval(20))
+        #expect(switches.isAllowed[timer] == true, "The next launch shows it again, during the same pick")
+        apps.cancelPick()
     }
 
     /// The time of a bar that stays open waits only for a pick. So it runs again under these messages.
@@ -200,6 +243,48 @@ extension MenuBarAppsTests {
         }
         await apps.picking?.value
         #expect(closedBar)
+        #expect(switches.isAllowed[caffeine] == false)
+    }
+
+    /// No closing is reported for what the user opened by hand. Only a menu closes under a click on MenuMan's icon.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func `a click that opens the bar ends a menu opened by hand, and keeps a window opened after it`(
+        window: Bool,
+    ) async {
+        let (apps, switches) = await hideCaffeine()
+        let events = source.events.continuation
+        var timeout: Task<Void, Never>?
+        apps.sleepForPick = { delay in
+            if delay == .seconds(4) { return try await Task.sleep(for: delay) }
+            guard delay == .seconds(10) else { return }
+            timeout = apps.pickTimeout
+            // In the order of this list, each event after the pick has handled the one before.
+            for (event, open) in [(IconEvent.opened, true)] +
+                (window ? [(.closed, false), (.openedWindow, true)] : [])
+            {
+                events.yield(event)
+                while apps.pickedMenuMayBeOpen != open {
+                    await Task.yield()
+                }
+            }
+            apps.barOpened(byClick: true)
+            #expect(switches.isAllowed[caffeine] == window, "Another opening of that menu would not be reported")
+        }
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        apps.pick(apps.hidden[0]) { apps.barClosed() }
+        while timeout == nil {
+            await Task.yield()
+        }
+        // The 10 seconds end.
+        await timeout?.value
+        #expect(apps.pickedMenuMayBeOpen == window)
+        #expect(switches.isAllowed[caffeine] == window)
+
+        apps.barOpened(byClick: true)
+        #expect(switches.isAllowed[caffeine] == window, "The menu that closed earlier is no menu under this click")
+        events.yield(.closed)
+        await apps.picking?.value
         #expect(switches.isAllowed[caffeine] == false)
     }
 }

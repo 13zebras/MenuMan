@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hiddenBar.isVisible {
             hiddenBar.close()
         } else {
+            apps.barOpened(byClick: click != nil)
             hiddenBar.show(
                 on: screen, centeredAt: anchorX, apps: apps, preferences: preferences, keyboard: click == nil,
             )

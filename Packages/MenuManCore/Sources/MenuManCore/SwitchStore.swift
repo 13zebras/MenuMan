@@ -36,9 +36,11 @@ public final class ControlCenterStore: SwitchStore {
 
     public func read() throws -> Data {
         try checkAccess()
-        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        let value = CFPreferencesCopyValue(Self.key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        guard let data = value as? Data else { throw SwitchProblem.unreadable }
+        // Without it, the value can be an old one.
+        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost),
+              let data = CFPreferencesCopyValue(
+                  Self.key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost,
+              ) as? Data else { throw SwitchProblem.unreadable }
         return data
     }
 

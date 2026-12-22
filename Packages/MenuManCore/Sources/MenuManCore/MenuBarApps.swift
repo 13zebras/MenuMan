@@ -44,7 +44,9 @@ public final class MenuBarApps {
     private enum Phase { case waiting, accepted, manual, opened }
     private var phase = Phase.waiting
     private var barDismissed = false
-    private var manualItemOpen = false
+    private enum OpenItem { case menu, window }
+    /// What the picked app opened last, and hasn't closed as far as MenuMan knows.
+    private var openItem: OpenItem?
     /// Set when the press is allowed. Until then, a bar that closes ends the pick.
     private var owner: pid_t?
 
@@ -145,18 +147,20 @@ public final class MenuBarApps {
             phase = .accepted
             pickTimeout?.cancel()
             pickTimeout = Task { await allowManualClick(app) }
-        case .opened:
+        case .opened, .openedWindow:
+            openItem = if case .opened = event { .menu } else { .window }
             if phase == .manual {
-                manualItemOpen = true
                 pickMessage = nil
             } else {
                 pickTimeout?.cancel()
                 phase = .opened
             }
+            // The press is over, so the icons of other apps may move again.
+            switches.pickOpened()
             if !barDismissed { onOpen() }
         case .closed:
             if phase == .manual {
-                manualItemOpen = false
+                openItem = nil
             } else {
                 cancelPick()
             }
@@ -170,7 +174,7 @@ public final class MenuBarApps {
             pickMessage = "\(app.name) opened no menu. Click or right-click its icon within 10 seconds."
         }
         guard await (try? sleepForPick(.seconds(10))) != nil, !Task.isCancelled else { return }
-        if manualItemOpen {
+        if openItem != nil {
             phase = .opened
             pickMessage = nil
         } else {
@@ -213,7 +217,7 @@ public final class MenuBarApps {
     public var isPicking: Bool { switches.picked != nil && !barDismissed }
 
     /// From just before the press on the picked app's icon until its menu has closed, or the press has failed.
-    public var pickedMenuMayBeOpen: Bool { phase == .manual ? manualItemOpen : owner != nil }
+    public var pickedMenuMayBeOpen: Bool { phase == .manual ? openItem != nil : owner != nil }
 
     /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
     /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
@@ -226,6 +230,13 @@ public final class MenuBarApps {
         barDismissed = true
         cancelPendingPick()
         pickMessage = nil
+    }
+
+    /// A click that opens the bar has closed a picked menu that was still open, also when that closing is never
+    /// reported. A window can stay open under the click, and the shortcut opens the bar beside a menu.
+    public func barOpened(byClick: Bool) {
+        // Also during the time for a click by hand: without a reported closing, the next opening isn't reported.
+        if byClick, openItem == .menu { cancelPick() }
     }
 
     /// Ends a pick whose icon isn't pressed yet, as when the bar closes or opens another entry.
@@ -244,7 +255,7 @@ public final class MenuBarApps {
         switches.endPick()
         phase = .waiting
         barDismissed = false
-        manualItemOpen = false
+        openItem = nil
         owner = nil
         pickMessage = nil
     }
