@@ -2,11 +2,12 @@ import MenuManCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ShowRulesButton: View {
+/// The sheet with the show rules of one Hidden app.
+struct ShowRulesEditor: View {
     let app: MenuBarApp
     let apps: MenuBarApps
     let switches: MenuBarSwitches
-    @State private var editing = false
+    @Environment(\.dismiss) private var dismiss
     @State private var error: String?
 
     private var rules: ShowRules {
@@ -26,29 +27,27 @@ struct ShowRulesButton: View {
         }
     }
 
-    var body: some View {
-        Button {
-            error = nil
-            editing = true
-        } label: {
-            Label(reason ?? (rules == ShowRules() ? "Rules" : "Rules set"),
-                  systemImage: reason != nil ? "eye.fill" : "slider.horizontal.3")
+    /// For the app's row: the rule that shows it now, or that it has rules. Nothing for an app without rules.
+    @ViewBuilder
+    static func status(of app: MenuBarApp, apps: MenuBarApps, switches: MenuBarSwitches) -> some View {
+        let editor = Self(app: app, apps: apps, switches: switches)
+        if editor.rules != ShowRules() {
+            Label(editor.reason ?? "Rules", systemImage: editor.reason != nil ? "eye.fill" : "slider.horizontal.3")
                 .font(.caption)
                 .lineLimit(1)
-                .foregroundStyle(rules == ShowRules() ? Color.secondary : Color.accentColor)
+                .foregroundStyle(.tint)
         }
-        .buttonStyle(.borderless)
-        .help("Show rules for \(app.name)")
-        .accessibilityLabel("Show rules for \(app.name)")
-        .accessibilityValue(reason ?? (rules == ShowRules() ? "No rules" : "Rules set"))
-        .sheet(isPresented: $editing) { editor }
     }
 
-    private var editor: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Show rules for \(app.name)").font(.headline)
-            Text("Show the icon when any rule applies. Moving the app out of Hidden removes its rules.")
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("Show rules for \(app.name)").font(.headline)
+                InfoButton(
+                    subject: "show rules",
+                    text: "Show the icon when any rule applies. Moving the app out of Hidden removes its rules.",
+                )
+            }
             Divider()
             Toggle("Show while this app is in front.", isOn: Binding(
                 get: { rules.frontmost }, set: { rules.frontmost = $0 },
@@ -86,7 +85,7 @@ struct ShowRulesButton: View {
             HStack {
                 if let reason { Label(reason, systemImage: "eye.fill") }
                 Spacer()
-                Button("Done") { editing = false }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)

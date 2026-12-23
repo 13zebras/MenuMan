@@ -3,7 +3,7 @@ import SwiftUI
 
 enum HiddenBarEntry: Identifiable, Equatable {
     case app(MenuBarApp)
-    /// Opens `TextInputMenu`.
+    /// Opens `TextInputMenu`. Every bar ends with it.
     case textInput
 
     /// No bundle ID has a space.
@@ -30,51 +30,57 @@ struct HiddenBarView: View, Equatable {
     let bar: HiddenBar
     /// The entry that the keyboard has chosen.
     var selection: Int?
+    /// How many arrow keys the bar got. One at either end of the row changes no selection.
+    var arrowPresses = 0
     @State private var hoveredID: String?
+    /// Where each icon of the row is, in the coordinates of the bar, from its top left.
+    @State private var iconFrames: [String: CGRect] = [:]
+
+    /// The name of an icon of the row, and where that icon is.
+    struct RowLabel: Equatable {
+        let name: String
+        let icon: CGRect
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        (lhs.entries, lhs.style, lhs.spacing, lhs.message, lhs.bar, lhs.selection)
-            == (rhs.entries, rhs.style, rhs.spacing, rhs.message, rhs.bar, rhs.selection)
+        (lhs.entries, lhs.style, lhs.spacing, lhs.message, lhs.bar) == (
+            rhs.entries, rhs.style, rhs.spacing, rhs.message, rhs.bar,
+        ) && (lhs.selection, lhs.arrowPresses) == (rhs.selection, rhs.arrowPresses)
     }
 
     var body: some View {
         VStack(alignment: style == .vertical ? .leading : .center) {
             if let message { Text(message).foregroundStyle(.secondary) }
-            if entries.isEmpty {
-                Text("No hidden apps").foregroundStyle(.secondary).padding(4)
-            } else {
-                let axis: Axis.Set = style == .vertical ? .vertical : .horizontal
-                ViewThatFits(in: axis) {
-                    items
-                    ScrollViewReader { proxy in
-                        ScrollView(axis) { items }
-                            // Let the highlight extend past the icons, but keep list rows below the message.
-                            .scrollClipDisabled(style == .horizontal)
-                            // A long bar shows only a part, and the keyboard can choose an entry outside it.
-                            .onChange(of: selection, initial: true) {
-                                if let chosenID { proxy.scrollTo(chosenID) }
-                            }
-                    }
+            let axis: Axis.Set = style == .vertical ? .vertical : .horizontal
+            ViewThatFits(in: axis) {
+                items
+                ScrollViewReader { proxy in
+                    ScrollView(axis) { items }
+                        // Let the highlight extend past the icons, but keep list rows below the message.
+                        .scrollClipDisabled(style == .horizontal)
+                        // A long bar shows only a part, and the keyboard can choose an entry outside it.
+                        .onChange(of: selection, initial: true) {
+                            if let chosenID { proxy.scrollTo(chosenID) }
+                        }
                 }
-                if style == .horizontal { rowLabel }
             }
         }
-        .padding(8)
-    }
-
-    private var rowLabel: some View {
-        let namedID = hoveredID ?? chosenID
-        // Reserve the widest name so the panel stays still as the pointer moves.
-        return ZStack {
-            ForEach(entries) { entry in
-                Text(entry.name).opacity(namedID == entry.id ? 1 : 0)
-            }
-        }
-        .font(.callout)
-        .lineLimit(1)
+        .padding(.vertical, 8)
+        // The ends of the row grow with the room between its icons. 8 keeps room for the highlight.
+        .padding(.horizontal, style == .horizontal ? max(8, spacing.points * 2 / 3) : 8)
         .onChange(of: selection) {
             if selection != nil { hoveredID = nil }
         }
+        // The label names what was chosen last, by the pointer or by a key.
+        .onChange(of: arrowPresses) { hoveredID = nil }
+        .onChange(of: rowLabel, initial: true) { bar.showRowLabel(rowLabel) }
+    }
+
+    /// The row has no room for names. The bar shows this one below itself, so that the row is no taller for it.
+    private var rowLabel: RowLabel? {
+        guard style == .horizontal, let id = hoveredID ?? chosenID, let icon = iconFrames[id],
+              let entry = entries.first(where: { $0.id == id }) else { return nil }
+        return RowLabel(name: entry.name, icon: icon)
     }
 
     @ViewBuilder private var items: some View {
@@ -104,6 +110,9 @@ struct HiddenBarView: View, Equatable {
                     .buttonStyle(.plain)
                     .background(highlight(entry), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
                     .accessibilityAddTraits(chosenID == entry.id ? .isSelected : [])
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        iconFrames[entry.id] = $0
+                    }
                     .onContinuousHover { phase in
                         switch phase {
                         case .active: hoveredID = entry.id

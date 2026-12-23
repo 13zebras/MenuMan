@@ -12,14 +12,11 @@ struct InputSourcesTests {
         #expect(!InputSources.select("com.example.no-such-source"))
     }
 
-    @Test func `the Text Input entry is off until it is turned on, and survives a relaunch`() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        // A name would leave a file in ~/Library/Preferences, even after its removal.
-        let defaults = try #require(UserDefaults(suiteName: folder.appending(path: "defaults").path))
-        #expect(!Preferences(defaults: defaults).showsTextInput)
-        Preferences(defaults: defaults).showsTextInput = true
-        #expect(Preferences(defaults: defaults).showsTextInput)
+    @Test func `only a Keyboard Viewer that was read in full, and has no title bar buttons, is minimized`() {
+        #expect(KeyboardViewer.isMinimized(parts: ["AXGroup"]))
+        #expect(!KeyboardViewer.isMinimized(parts: ["AXGroup", "AXButton", "AXButton", "AXStaticText", "AXButton"]))
+        #expect(!KeyboardViewer.isMinimized(parts: ["AXGroup", nil]), "A part that couldn't be read may be a button")
+        #expect(!KeyboardViewer.isMinimized(parts: []))
+        #expect(!KeyboardViewer.isMinimized(parts: nil))
     }
 }

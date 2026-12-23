@@ -237,10 +237,12 @@ final class SwitchSafetyTests {
         switches.move(caffeine, to: .hidden)
         #expect(switches.problem == .writeFailed)
         #expect(store.writes == 0)
+        #expect(!switches.hasNoSwitch("com.example.new"), "macOS may have made a switch that MenuMan didn't take in")
 
         store.afterRead = nil
         switches.retry()
         #expect(switches.problem == nil)
+        #expect(switches.hasNoSwitch("com.example.new"))
         try install.expectStored(caffeine: false, timer: timerOn)
         // A crash: only the write that happened left something to restore.
         install.relaunch()

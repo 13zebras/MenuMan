@@ -15,12 +15,17 @@ final class HiddenBar: NSObject {
     )
     private var updates: Task<Void, Never>?
     private var content: NSHostingController<HiddenBarView>?
+    private let backdrop = HiddenBarBackdrop()
+    private let rowLabel = HiddenBarLabel()
+    /// Only while it is open.
+    private var placement: HiddenBarPlacement?
     private var localClicks: Any?
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
     private var keys: Any?
-    private var dismissalClick: Int64?
-    /// When the press came that `dismissalClick` belongs to.
+    /// A press in a menu bar closed the bar. Its release may still come to MenuMan's icon.
+    private var dismissedByPress = false
+    /// When the press came that `dismissedByPress` belongs to.
     private var dismissalTime: TimeInterval = 0
     private var closing = HiddenBarClosing()
     private lazy var timer = HiddenBarTimer { [weak self] in self?.timerDelay } onEnd: { [weak self] in self?.close() }
@@ -41,21 +46,12 @@ final class HiddenBar: NSObject {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(panelLostKeyboard), name: NSWindow.didResignKeyNotification, object: panel,
         )
         // A hosting view directly sizing the window can trigger a constraint update loop on macOS 27.
-        let background = NSVisualEffectView()
-        background.material = .menu
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 12
-        background.layer?.masksToBounds = true
-        panel.contentView = background
-        background.addTrackingArea(NSTrackingArea(
+        backdrop.install(in: panel)
+        backdrop.view.addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
             userInfo: nil,
         ))
@@ -71,23 +67,24 @@ final class HiddenBar: NSObject {
             hasMenuBar: screen.hasMenuBar,
         )
         self.apps = apps
-        dismissalClick = nil
+        self.placement = placement
+        dismissedByPress = false
         closing = preferences.barClosing
         updates = Task {
             let states = Observations {
                 (
                     HiddenBarView(
-                        entries: apps.hidden.map(HiddenBarEntry.app)
-                            + (preferences.showsTextInput ? [.textInput] : []),
+                        entries: apps.hidden.map(HiddenBarEntry.app) + [.textInput],
                         style: preferences.barStyle, spacing: preferences.barSpacing,
                         message: apps.pickMessage, bar: self,
                     ),
-                    preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen,
+                    preferences.barClosing, apps.isPicking, apps.pickedMenuMayBeOpen, preferences.barLook,
                 )
             }
             // The state of the pick is read only so that Escape and the time follow it.
-            for await (var view, closing, picking, _) in states {
+            for await (var view, closing, picking, _, look) in states {
                 guard !Task.isCancelled else { return }
+                backdrop.show(look, in: panel)
                 // A change in Settings works at once, also for a bar that is open.
                 if closing != self.closing {
                     self.closing = closing
@@ -99,6 +96,7 @@ final class HiddenBar: NSObject {
                 view.selection = keys != nil ? HiddenBarSelection.index(
                     after: content?.rootView.selection ?? 0, step: 0, count: view.entries.count,
                 ) : nil
+                view.arrowPresses = content?.rootView.arrowPresses ?? 0
                 if content?.rootView != view { display(view, placement: placement, centeredAt: anchorX) }
                 // The bar can open, grow, or come back in front under a pointer that doesn't move.
                 pointerIsInside = NSMouseInRect(NSEvent.mouseLocation, panel.frame, false)
@@ -120,8 +118,18 @@ final class HiddenBar: NSObject {
         panel.contentView?.addSubview(controller.view)
         content = controller
         panel.orderFrontRegardless()
+        backdrop.castShadow(of: panel)
         // The app in front stays in front. Only the keys come to the bar.
         if keys != nil { panel.makeKey() }
+    }
+
+    /// From the row, when the pointer or the keyboard goes to another icon. Nil when it names none.
+    func showRowLabel(_ label: HiddenBarView.RowLabel?) {
+        guard let label, let placement, let look = backdrop.look, isVisible else { return rowLabel.hide() }
+        rowLabel.show(
+            label.name, below: panel, centeredAt: panel.frame.minX + label.icon.midX, placement: placement,
+            look: look,
+        )
     }
 
     /// Nil while the time must not run. It must not end a pick before its menu opens, or while its icon waits for a
@@ -262,26 +270,28 @@ final class HiddenBar: NSObject {
         watchClicks(false)
         escape.set(nil)
         stopWatchingKeys()
+        rowLabel.hide()
+        placement = nil
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil
+        backdrop.clear()
     }
 }
 
 /// The clicks and the keys that the bar watches.
 extension HiddenBar {
-    /// The global monitor can see mouse-down before the status item gets the click. Its window's frame
-    /// doesn't cover copies on other displays, so match the two halves of the click by number.
-    func dismissedByClick(_ mouseUp: NSEvent) -> Bool {
-        defer { dismissalClick = nil }
-        guard let dismissalClick else { return false }
-        return dismissalClick == mouseUp.cgEvent?.getIntegerValueField(.mouseEventNumber)
+    /// The global monitor sees the press before the status item gets the release. The two can't be matched by
+    /// event number: the release that macOS 27 brings to the icon has the number 0, and a mouse's press doesn't.
+    func dismissedByClick(_: NSEvent) -> Bool {
+        defer { dismissedByPress = false }
+        return dismissedByPress
     }
 
-    /// Made-up clicks, such as those of a UI test, all have the number 0, so only the time tells a later press from
-    /// the one that closed the bar. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were measured.
+    /// Any later press starts a new click. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were
+    /// measured.
     func forgetDismissal(before press: NSEvent) {
-        if dismissalClick == 0, abs(press.timestamp - dismissalTime) > 0.1 { dismissalClick = nil }
+        if dismissedByPress, abs(press.timestamp - dismissalTime) > 0.1 { dismissedByPress = false }
     }
 
     private func watchClicks(_ isOn: Bool) {
@@ -297,7 +307,7 @@ extension HiddenBar {
             dismissalTime = event.timestamp
             let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
                 && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
-            dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
+            dismissedByPress = asksForBar
             close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in
@@ -333,6 +343,7 @@ extension HiddenBar {
             content?.rootView.selection = HiddenBarSelection.index(
                 after: view.selection, step: step, count: view.entries.count,
             )
+            content?.rootView.arrowPresses += 1
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if let index = view.selection, view.entries.indices.contains(index) { pick(view.entries[index]) }
         case kVK_Escape: close()

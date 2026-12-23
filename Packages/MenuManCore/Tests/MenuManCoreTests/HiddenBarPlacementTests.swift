@@ -55,6 +55,37 @@ struct HiddenBarPlacementTests {
         #expect(placement.bounds.maxY == bar.minY - 6)
     }
 
+    @Test
+    func `the label of a row's icon sits below the bar, under its icon, and inside the screen`() {
+        let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let visible = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: visible, safeTop: 0, hasMenuBar: true)
+        let bar = placement.frame(for: CGSize(width: 200, height: 40), centeredAt: 1900)
+        let size = CGSize(width: 119.2, height: 24)
+
+        let middle = placement.labelFrame(for: size, below: bar, centeredAt: 1800)
+        #expect(middle?.midX == 1800)
+        #expect(middle?.maxY == bar.minY - 4, "It is outside the bar, so the bar is no taller for it")
+        #expect(middle?.size == CGSize(width: 120, height: 24))
+        // The last icon of a bar at the right edge: the name is wider than the room under it.
+        let last = placement.labelFrame(for: size, below: bar, centeredAt: 1890)
+        #expect(last?.maxX == visible.maxX - 6)
+        let leftBar = placement.frame(for: CGSize(width: 200, height: 40), centeredAt: 0)
+        #expect(placement.labelFrame(for: size, below: leftBar, centeredAt: 20)?.minX == 6)
+    }
+
+    /// A row that is wider than the screen scrolls, and the keyboard's choice can scroll out of it.
+    @Test
+    func `an icon that is scrolled out of the bar gets no label`() {
+        let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let placement = HiddenBarPlacement(screen: screen, visibleFrame: screen, safeTop: 0, hasMenuBar: true)
+        let bar = placement.frame(for: CGSize(width: 200, height: 40), centeredAt: 960)
+        let size = CGSize(width: 120, height: 24)
+        #expect(placement.labelFrame(for: size, below: bar, centeredAt: bar.minX - 1) == nil)
+        #expect(placement.labelFrame(for: size, below: bar, centeredAt: bar.maxX + 1) == nil)
+        #expect(placement.labelFrame(for: size, below: bar, centeredAt: bar.minX) != nil)
+    }
+
     /// With "Displays have separate Spaces" off, only one screen has a menu bar.
     @Test
     func `a screen without a menu bar has none to hit, and the panel goes to its top`() {

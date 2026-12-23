@@ -90,17 +90,17 @@ final class SettingsTests {
     func `the hidden bar remembers its style and spacing and falls back for unknown values`() {
         let settings = Preferences(defaults: defaults)
         #expect(settings.barStyle == .vertical)
-        #expect(settings.barSpacing == .medium)
+        #expect(settings.barSpacing.points == 8)
         settings.barStyle = .horizontal
-        settings.barSpacing = .large
+        settings.barSpacing.points = 19.6
         let saved = Preferences(defaults: defaults)
         #expect(saved.barStyle == .horizontal)
-        #expect(saved.barSpacing == .large)
+        #expect(saved.barSpacing.points == 20)
         defaults.set("unknown", forKey: "hiddenBarStyle")
         defaults.set("unknown", forKey: "hiddenBarSpacing")
         let fallback = Preferences(defaults: defaults)
         #expect(fallback.barStyle == .vertical)
-        #expect(fallback.barSpacing == .medium)
+        #expect(fallback.barSpacing.points == 8)
     }
 
     @Test

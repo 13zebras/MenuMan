@@ -7,31 +7,29 @@ final class HiddenBarClosingTests: XCTestCase {
     private let shortcut = "<dict><key>keyCode</key><integer>11</integer><key>modifiers</key><integer>786432</integer>"
         + "<key>key</key><string>B</string></dict>"
 
-    /// - Parameter hidden: Without a hidden app, the bar shows one line of text.
+    /// - Parameter hidden: Without a hidden app, the bar has only the Text Input entry.
     @MainActor
     private func launch(closing: String, hidden: String = "()") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", hidden, "-hiddenBarShortcut", shortcut,
-            "-hiddenBarClosing", "<dict>\(closing)</dict>", "-showsTextInput", "NO",
+            "-hiddenBarClosing", "<dict>\(closing)</dict>",
         ]
         app.launch()
         return app
     }
 
     @MainActor
-    func testOnlyTheUserClosesTheBar() {
+    func testOnlyTheUserClosesTheBar() throws {
         // The time is on too, and must not count.
         let app = launch(closing: "<key>timer</key><true/><key>seconds</key><integer>2</integer>"
             + "<key>onlyByUser</key><true/>")
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
-        let bar = app.staticTexts["No hidden apps"]
+        let bar = app.buttons["Text Input"].firstMatch
         let corner = icon.coordinate(withNormalizedOffset: .zero)
-        // The icons of macOS, of the test itself, and of the VM's test apps are left of MenuMan's. 400 points clear
-        // them.
-        let empty = corner.withOffset(CGVector(dx: -400, dy: 5))
+        let empty = try MenuBar.emptySpot(leftOf: icon)
 
         empty.click()
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
@@ -54,7 +52,7 @@ final class HiddenBarClosingTests: XCTestCase {
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
-        let bar = app.staticTexts["No hidden apps"]
+        let bar = app.buttons["Text Input"].firstMatch
         let elsewhere = icon.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: -200, dy: 300))
 
         elsewhere.hover()
@@ -119,5 +117,55 @@ final class HiddenBarClosingTests: XCTestCase {
         XCTAssertEqual(menuEntry.frame.width, 0, "It closes the menu")
         elsewhere.hover()
         XCTAssertTrue(entry.waitForNonExistence(timeout: 8), "The time runs again after the pick")
+    }
+
+    /// MenuMan's icon and Escape close the bar whatever the closing settings are.
+    @MainActor
+    func testTheIconAndEscapeAlwaysCloseTheBar() {
+        let settings = [
+            "pick on, click elsewhere on, time on": "<key>pick</key><true/><key>clickElsewhere</key><true/>"
+                + "<key>timer</key><true/><key>seconds</key><integer>30</integer>",
+            "pick on, click elsewhere off, time on": "<key>pick</key><true/><key>clickElsewhere</key><false/>"
+                + "<key>timer</key><true/><key>seconds</key><integer>30</integer>",
+            "pick off, click elsewhere on, time on": "<key>pick</key><false/><key>clickElsewhere</key><true/>"
+                + "<key>timer</key><true/><key>seconds</key><integer>30</integer>",
+            "pick on only": "<key>pick</key><true/><key>clickElsewhere</key><false/><key>timer</key><false/>",
+            "time on only": "<key>pick</key><false/><key>clickElsewhere</key><false/>"
+                + "<key>timer</key><true/><key>seconds</key><integer>30</integer>",
+            "click elsewhere on only": "<key>pick</key><false/><key>clickElsewhere</key><true/>"
+                + "<key>timer</key><false/>",
+            "only by the user": "<key>onlyByUser</key><true/>",
+        ]
+        let runs = settings.sorted { $0.key < $1.key }.flatMap { setting in [false, true].map { (setting, $0) } }
+        for ((setting, closing), settingsInFront) in runs {
+            let app = launch(closing: closing)
+            let icon = app.statusItems["DEV MenuMan"]
+            XCTAssertTrue(icon.waitForExistence(timeout: 10), app.debugDescription)
+            let bar = app.buttons["Text Input"].firstMatch
+            if settingsInFront {
+                // MenuMan is then the active app.
+                icon.rightClick()
+                icon.menuItems["Settings…"].click()
+                XCTAssertTrue(app.windows["DEV MenuMan Settings"].waitForExistence(timeout: 5))
+            }
+            let name = settingsInFront ? "\(setting), Settings in front" : setting
+            for round in 1 ... 2 {
+                MenuBar.realClick(icon)
+                XCTAssertTrue(bar.waitForExistence(timeout: 5), "\(name), round \(round): the icon opens the bar")
+                sleep(1)
+                MenuBar.realClick(icon)
+                XCTAssertTrue(bar.waitForNonExistence(timeout: 3), "\(name), round \(round): the icon closes the bar")
+            }
+            MenuBar.realClick(icon)
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), "\(name): the icon opens the bar")
+            sleep(1)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 3), "\(name): Escape closes the bar")
+            app.typeKey("b", modifierFlags: [.control, .option])
+            XCTAssertTrue(bar.waitForExistence(timeout: 5), "\(name): the shortcut opens the bar")
+            MenuBar.realClick(icon)
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 3), "\(name): the icon closes the bar the shortcut opened")
+            app.terminate()
+        }
     }
 }

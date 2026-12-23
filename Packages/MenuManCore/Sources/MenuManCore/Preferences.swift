@@ -5,18 +5,6 @@ public enum HiddenBarStyle: String, Codable, Sendable {
     case vertical, horizontal
 }
 
-public enum HiddenBarSpacing: String, Codable, Sendable {
-    case small, medium, large
-
-    public var points: CGFloat {
-        switch self {
-        case .small: 4
-        case .medium: 8
-        case .large: 16
-        }
-    }
-}
-
 /// The settings that macOS doesn't keep for MenuMan.
 @MainActor
 @Observable
@@ -30,7 +18,11 @@ public final class Preferences {
     }
 
     public var barSpacing: HiddenBarSpacing {
-        didSet { defaults.set(barSpacing.rawValue, forKey: Keys.barSpacing) }
+        didSet { defaults.set(barSpacing.points, forKey: Keys.barSpacing) }
+    }
+
+    public var barLook: HiddenBarLook {
+        didSet { defaults.set(barLook.dictionary, forKey: Keys.barLook) }
     }
 
     /// Opens and closes the hidden bar from every app. Nil until the user chooses one.
@@ -46,17 +38,12 @@ public final class Preferences {
         didSet { defaults.set(barClosing.dictionary, forKey: Keys.barClosing) }
     }
 
-    /// Whether the hidden bar has the Text Input entry.
-    public var showsTextInput: Bool {
-        didSet { defaults.set(showsTextInput, forKey: Keys.showsTextInput) }
-    }
-
     private enum Keys {
-        static let showsTextInput = "showsTextInput"
         static let barClosing = "hiddenBarClosing"
         static let icon = "iconStyle"
         static let barStyle = "hiddenBarStyle"
         static let barSpacing = "hiddenBarSpacing"
+        static let barLook = "hiddenBarLook"
         static let hiddenBarShortcut = "hiddenBarShortcut"
         static let showEverythingShortcut = "showEverythingShortcut"
     }
@@ -67,9 +54,9 @@ public final class Preferences {
         self.defaults = defaults
         icon = defaults.string(forKey: Keys.icon).flatMap(MenuBarIcon.init) ?? .chevron
         barStyle = defaults.string(forKey: Keys.barStyle).flatMap(HiddenBarStyle.init) ?? .vertical
-        barSpacing = defaults.string(forKey: Keys.barSpacing).flatMap(HiddenBarSpacing.init) ?? .medium
+        barSpacing = HiddenBarSpacing(saved: defaults.object(forKey: Keys.barSpacing)) ?? HiddenBarSpacing()
+        barLook = HiddenBarLook(dictionary: defaults.dictionary(forKey: Keys.barLook))
         barClosing = HiddenBarClosing(dictionary: defaults.dictionary(forKey: Keys.barClosing))
-        showsTextInput = defaults.bool(forKey: Keys.showsTextInput)
         // An optional starts as nil, so the plain name would count as a change here, and save what it just read.
         _hiddenBarShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.hiddenBarShortcut))
         _showEverythingShortcut = Shortcut(dictionary: defaults.dictionary(forKey: Keys.showEverythingShortcut))

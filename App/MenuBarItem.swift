@@ -29,6 +29,27 @@ final class MenuBarItem: NSObject {
         item.button?.setAccessibilityValue(meaning)
     }
 
+    #if DEBUG
+        /// For UI tests: a click with a real event number, like the mouse's, which the test runner can't post.
+        func postRealClick() {
+            guard let frame = window?.frame, let primary = NSScreen.screens.first else { return }
+            let point = CGPoint(x: frame.midX, y: primary.frame.maxY - frame.midY)
+            // A mouse's down and up share one number, which isn't 0.
+            let number = Int64.random(in: 1000 ... 1_000_000)
+            Task {
+                for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                    let event = CGEvent(
+                        mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type,
+                        mouseCursorPosition: point, mouseButton: .left,
+                    )
+                    event?.setIntegerValueField(.mouseEventNumber, value: number)
+                    event?.post(tap: .cghidEventTap)
+                    try? await Task.sleep(for: .milliseconds(80))
+                }
+            }
+        }
+    #endif
+
     @objc private func clicked() {
         // During VoiceOver's press, `currentEvent` can be an old click, also one in MenuMan's windows.
         // That press opens the menu: only the menu leads to Settings and Quit, and the hidden bar gets a shortcut.

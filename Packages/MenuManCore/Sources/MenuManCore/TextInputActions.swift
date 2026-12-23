@@ -2,10 +2,10 @@ import AppKit
 import ApplicationServices
 import os
 
+private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "textInput")
+
 /// Emoji & Symbols, for the app that has the keyboard. Selecting its input source shows nothing on macOS 27.3.
 public enum EmojiPicker {
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "textInput")
-
     /// The app that gets the emoji. Read it when the entry is picked, before the bar closes.
     @MainActor public static var target: pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -60,17 +60,60 @@ public enum EmojiPicker {
 
 public enum KeyboardViewer {
     /// Apple's input menu uses this private controller. Selecting the palette through TIS can succeed
-    /// without showing a window after login. Check the state first so a second pick never hides it.
+    /// without showing a window after login. Check the state first so a second choice never hides it.
+    /// - Returns: False if the viewer is off afterwards, or minimized. Only a click on the minimized viewer brings
+    ///   it back: it ignores Accessibility, a click sent to its process, and being turned off and on.
     @MainActor
-    public static func open() -> Bool {
+    public static func open() async -> Bool {
         let bundle = Bundle(path: "/System/Library/PrivateFrameworks/TextInputMenuUI.framework")
         let toggle = NSSelectorFromString("toggle")
         guard let controller = bundle?.classNamed("KeyboardViewerController") as? NSObject.Type,
               controller.responds(to: NSSelectorFromString("isEnabled")),
               controller.responds(to: toggle),
               let enabled = (controller as AnyObject).value(forKey: "isEnabled") as? Bool else { return false }
-        if !enabled { _ = controller.perform(toggle) }
-        return true
+        if enabled {
+            let helpers = NSRunningApplication.runningApplications(withBundleIdentifier: helper)
+            guard let pid = helpers.first?.processIdentifier,
+                  await isMinimized(parts: panelParts(of: pid)) else { return true }
+            log.notice("Keyboard Viewer: it is minimized")
+            return false
+        }
+        _ = controller.perform(toggle)
+        // shortcut: this trusts the controller, upgrade to a look for the window if the viewer can stay away.
+        let isOn = (controller as AnyObject).value(forKey: "isEnabled") as? Bool == true
+        if !isOn { log.notice("Keyboard Viewer: the toggle left it off") }
+        return isOn
+    }
+
+    private static let helper = "com.apple.inputmethod.AssistiveControl"
+
+    /// The minimized viewer is one button, without the buttons of the title bar. A viewer that couldn't be read in
+    /// full counts as open, so that no error is wrong.
+    /// - Parameter parts: The role of each child of the viewer's panel. Nil for what couldn't be read.
+    static func isMinimized(parts: [String?]?) -> Bool {
+        guard let parts, !parts.isEmpty else { return false }
+        return parts.allSatisfy { $0 != nil && $0 != kAXButtonRole }
+    }
+
+    /// Off the main thread, since a helper that hangs holds up each Accessibility call until it times out.
+    @concurrent
+    private nonisolated static func panelParts(of helper: pid_t) async -> [String?]? {
+        // For all calls together.
+        let deadline = ContinuousClock.now + .seconds(1)
+        func value(_ attribute: String, in element: AXUIElement) -> CFTypeRef? {
+            let left = Float((deadline - .now) / .seconds(1))
+            // Zero would set the default of several seconds.
+            guard left > 0 else { return nil }
+            AXUIElementSetMessagingTimeout(element, left)
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+        }
+        guard let windows = value(kAXChildrenAttribute, in: AXUIElementCreateApplication(helper)) as? [AXUIElement],
+              let panel = windows.first(where: {
+                  value(kAXIdentifierAttribute, in: $0) as? String == "Assistive Control Panel"
+              }),
+              let parts = value(kAXChildrenAttribute, in: panel) as? [AXUIElement] else { return nil }
+        return parts.map { value(kAXRoleAttribute, in: $0) as? String }
     }
 }
 
