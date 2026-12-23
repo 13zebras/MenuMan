@@ -59,7 +59,7 @@ vm() {
     $VM_SSH "$VM_HOST" "mkdir -p $VM_PROJECT && cd $VM_PROJECT || exit; $1"
 }
 
-# `vm_run` sets IN_VM. The VM gets a generated project, since it has no xcodegen.
+# `vm_run` sets IN_VM to the VM's number. The VM gets a generated project, since it has no xcodegen.
 generate() { [[ -n ${IN_VM:-} ]] || xcodegen generate --quiet; }
 # An SSH session can't use the login keychain that the VM's desktop has unlocked, so codesign fails there
 # (errSecInternalComponent). The VM keeps its user's password in a file that only that user can read.
@@ -114,7 +114,7 @@ vm_run() {
     # The run goes on in the VM by itself, and this asks for its exit status with short SSH calls: one SSH session that
     # waits for the tests can hang after they have ended.
     vm "mkdir -p $run && echo \$\$ >$VM_LOCK/group || exit
-        IN_VM=1 RESULT_BUNDLE=$run/result.xcresult nohup sh -c './scripts/dev.sh $*; echo \$? >$run/status' \
+        IN_VM=$VM RESULT_BUNDLE=$run/result.xcresult nohup sh -c './scripts/dev.sh $*; echo \$? >$run/status' \
         >$run/output.txt 2>&1 </dev/null &"
     answered=$SECONDS
     state=running
@@ -208,9 +208,12 @@ case "${1:-}" in
         require_test_id "${2:-}"
         # The tests start their own copy, and the two copies would turn the same switches on and off. The running copy
         # isn't quit and started again here: its lists would be gone, and someone may be looking at it.
-        ! pgrep -qx "${DEV_APP%.app}" || fail "${DEV_APP%.app} is already running, and the UI tests fail next to it." \
-            "They also empty its Hidden and Always Hidden lists, so note them first. Quit it, and run this again." \
-            "In a VM: ./scripts/dev.sh vm 'pkill -x \"${DEV_APP%.app}\"'"
+        if pgrep -qx "${DEV_APP%.app}"; then
+            quit="Quit it"
+            [[ -z ${IN_VM:-} ]] || quit+=" with ./scripts/dev.sh --vm $IN_VM vm 'pkill -x \"${DEV_APP%.app}\"'"
+            fail "${DEV_APP%.app} is already running, and the UI tests fail next to it. They also empty its Hidden" \
+                "and Always Hidden lists, so note them first. $quit, and run this again"
+        fi
         generate
         unlock_keychain
         only=()
