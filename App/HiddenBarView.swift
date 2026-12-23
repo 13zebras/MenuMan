@@ -65,7 +65,9 @@ struct HiddenBarView: View, Equatable {
                 }
             }
         }
-        .padding(8)
+        .padding(.vertical, 8)
+        // The ends of the row grow with the room between its icons. 8 keeps room for the highlight.
+        .padding(.horizontal, style == .horizontal ? max(8, spacing.points * 2 / 3) : 8)
         .onChange(of: selection) {
             if selection != nil { hoveredID = nil }
         }
