@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import os
 
-public struct RunningApp: Hashable, Sendable {
+public struct RunningApp: Sendable {
     public let bundleID: String
     public let processID: pid_t
     public let url: URL

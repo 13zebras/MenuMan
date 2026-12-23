@@ -30,7 +30,7 @@ final class HiddenBarLabel {
         text.sizeToFit()
         let padding = CGSize(width: 8, height: 5)
         let size = CGSize(width: text.frame.width + 2 * padding.width, height: text.frame.height + 2 * padding.height)
-        let frame = placement.labelFrame(for: size, below: bar.frame, centeredAt: iconX)
+        guard let frame = placement.labelFrame(for: size, below: bar.frame, centeredAt: iconX) else { return hide() }
         panel.setFrame(frame, display: false)
         text.frame = NSRect(
             x: padding.width, y: padding.height, width: frame.width - 2 * padding.width, height: text.frame.height,

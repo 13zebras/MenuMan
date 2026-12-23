@@ -27,8 +27,9 @@ public struct HiddenBarPlacement {
     }
 
     /// Where the name of a row's icon goes: just below the bar, centred under the icon, and never past the edge of
-    /// the screen.
-    public func labelFrame(for size: CGSize, below bar: CGRect, centeredAt iconX: CGFloat) -> CGRect {
+    /// the screen. Nil for an icon that is scrolled out of the bar: its name would sit under another icon.
+    public func labelFrame(for size: CGSize, below bar: CGRect, centeredAt iconX: CGFloat) -> CGRect? {
+        guard bar.minX ... bar.maxX ~= iconX else { return nil }
         var frame = frame(for: size, centeredAt: iconX)
         frame.origin.y = bar.minY - 4 - frame.height
         return frame

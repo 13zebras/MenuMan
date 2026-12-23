@@ -3,30 +3,20 @@ import Foundation
 import Testing
 
 extension MenuBarAppsTests {
-    /// macOS shows each read in its access indicator, for more than a minute.
+    /// An app can show its icon long after its launch, and the read of a busy app can time out. So each launch and
+    /// quit reads every app again, and not only the new one.
     @Test
-    func `reads an app once after its launch, and nothing when an app quits or one of Apple's launches`() async {
-        let early = "com.example.early", late = "com.example.late"
-        source.running = [app(early), app("com.example.iconless")]
-        source.iconOwners = [early, late]
+    func `an icon that an app adds after its first read is found when another app launches`() async {
+        let late = "com.example.late"
+        source.running = [app(late)]
         let (apps, _) = await launch()
-        #expect(source.asked == [early, "com.example.iconless"])
+        #expect(!apps.hasNewApps)
 
-        source.running = [app(early), app("com.apple.calculator")]
-        await apps.reading?.value
-        #expect(source.asked.isEmpty)
-        #expect(apps.all.map(\.id).contains(early), "What was read still counts")
-
-        source.running.append(app(late))
-        await apps.reading?.value
-        #expect(source.asked == [late])
-        #expect(apps.all.map(\.id).sorted() == [early, late, timer, caffeine])
-
-        // Settings reads all of them again each time it opens, for an icon that came or went since.
         source.iconOwners = [late]
-        apps.refresh()
+        source.running.append(app("com.example.other"))
         await apps.reading?.value
-        #expect(source.asked == [early, late])
-        #expect(apps.all.map(\.id).sorted() == [late, timer, caffeine])
+        #expect(source.asked == [late, "com.example.other"])
+        #expect(apps.hasNewApps, "Without a refresh")
+        #expect(apps.all.first { $0.id == late }?.isNew == true)
     }
 }

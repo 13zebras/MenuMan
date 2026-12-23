@@ -39,14 +39,12 @@ public final class MenuBarApps {
 
     public private(set) var running: [RunningApp]
     private var withIcons: Set<String> = []
-    /// Whether Accessibility found an icon in each running app that it has read.
-    @ObservationIgnored private var iconsRead: [RunningApp: Bool] = [:]
     public private(set) var pickMessage: String?
     @ObservationIgnored private(set) var picking: Task<Void, Never>?
     @ObservationIgnored private var watchingPick: Task<Void, Never>?
     @ObservationIgnored private(set) var pickTimeout: Task<Void, Never>?
     @ObservationIgnored var sleepForPick: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    private enum Phase { case waiting, accepted, manual, opened }
+    private enum Phase { case waiting, accepted, opened }
     private var phase = Phase.waiting
     private var barDismissed = false
     private enum OpenItem { case menu, window }
@@ -168,9 +166,7 @@ public final class MenuBarApps {
     /// The click on some icons opens nothing, as on one that only turns its app on and off. Such an icon stays for a
     /// while, so that the user can click it by hand.
     private func allowManualClick() async {
-        guard await (try? sleepForPick(.seconds(2))) != nil, !Task.isCancelled else { return }
-        phase = .manual
-        guard await (try? sleepForPick(.seconds(10))) != nil, !Task.isCancelled else { return }
+        guard await (try? sleepForPick(.seconds(12))) != nil, !Task.isCancelled else { return }
         cancelPick()
     }
 
@@ -209,8 +205,8 @@ public final class MenuBarApps {
     public var isPicking: Bool { switches.picked != nil && !barDismissed }
 
     /// From just before the press on the picked app's icon until its menu has closed, or the press has failed. Not
-    /// while the icon waits for a click by hand.
-    public var pickedMenuMayBeOpen: Bool { phase != .manual && owner != nil }
+    /// after a press that returned, until something opens: a menu holds its press, so its opening is heard first.
+    public var pickedMenuMayBeOpen: Bool { phase != .accepted && owner != nil }
 
     /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
     /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
@@ -309,7 +305,6 @@ public final class MenuBarApps {
     /// Reads the menu bar again. For launch, and after a permission is given: call `MenuBarSwitches.applyLists()`
     /// first.
     public func refresh() {
-        iconsRead = [:]
         readIcons(after: .zero)
     }
 
@@ -320,25 +315,12 @@ public final class MenuBarApps {
             hasAccessibility = source.hasAccessibility
             // Apple's items have a switch, or can't be hidden.
             let readable = running.filter { $0.bundleID != ownBundleID && !$0.bundleID.hasPrefix("com.apple.") }
-            // macOS shows each read in its access indicator in the menu bar. So an app is read once, when it has had
-            // the time to show its icon, and a quit or the launch of one of Apple's apps reads nothing.
-            let unread = readable.filter { iconsRead[$0] == nil }
-            let found = hasAccessibility ? await source.withIcons(unread) : []
+            let found = hasAccessibility ? await source.withIcons(readable) : []
             guard !Task.isCancelled else { return }
-            if hasAccessibility {
-                let stillRunning = Set(readable)
-                iconsRead = iconsRead.filter { stillRunning.contains($0.key) }
-                for app in unread {
-                    iconsRead[app] = found.contains(app.bundleID)
-                }
-            } else {
-                iconsRead = [:]
-            }
-            withIcons = Set(iconsRead.filter(\.value).map(\.key.bundleID))
+            withIcons = found
             // Any of its processes can own the icon.
             let littleSnitch = readable.map(\.bundleID).filter { $0.hasPrefix("at.obdev.littlesnitch") }
-            littleSnitchIsUnreadable = hasAccessibility && !littleSnitch.isEmpty
-                && withIcons.isDisjoint(with: littleSnitch)
+            littleSnitchIsUnreadable = hasAccessibility && !littleSnitch.isEmpty && found.isDisjoint(with: littleSnitch)
 
             // On MenuMan's first launch, no app is new. An incomplete list would make the rest look new later.
             if hasAccessibility, switches.problem != .noAccess, switches.problem != .unreadable {
@@ -349,8 +331,7 @@ public final class MenuBarApps {
             log.notice("""
             Menu bar apps: \(LogDetail.text(bundleIDs), privacy: .public), \
             new: \(LogDetail.text(new), privacy: .public), \
-            read with Accessibility: \(LogDetail.text(self.withIcons), privacy: .public), \
-            access: \(self.hasAccessibility)
+            read with Accessibility: \(LogDetail.text(found), privacy: .public), access: \(self.hasAccessibility)
             """)
             // It tells that the user runs Little Snitch.
             if LogDetail.namesApps { log.notice("Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)") }

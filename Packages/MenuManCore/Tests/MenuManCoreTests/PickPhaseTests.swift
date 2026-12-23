@@ -248,9 +248,9 @@ extension MenuBarAppsTests {
         let (apps, switches) = await hideCaffeine()
         let events = source.events.continuation
         apps.sleepForPick = { delay in
-            if delay == .seconds(10) {
+            if delay == .seconds(12) {
                 #expect(apps.isPicking && apps.pickMessage == nil, "The bar asks for nothing, and its time waits")
-                // The click by hand comes during the 10 seconds.
+                // The click by hand comes during the 12 seconds.
                 events.yield(.opened)
                 try await Task.sleep(for: .milliseconds(250))
             } else if delay == .seconds(4) { try await Task.sleep(for: delay) }
@@ -276,8 +276,8 @@ extension MenuBarAppsTests {
         let events = source.events.continuation
         apps.sleepForPick = { delay in
             if delay == .seconds(4) { return try await Task.sleep(for: delay) }
-            guard delay == .seconds(10) else { return }
-            // The click by hand comes during the 10 seconds, and ends them.
+            guard delay == .seconds(12) else { return }
+            // The click by hand comes during the 12 seconds, and ends them.
             events.yield(window ? .openedWindow : .opened)
             try await Task.sleep(for: .seconds(60))
         }
@@ -309,7 +309,7 @@ extension MenuBarAppsTests {
         var opened = false, timeIsUp = false
         apps.sleepForPick = { delay in
             if delay == .seconds(4) { return try await Task.sleep(for: delay) }
-            guard delay == .seconds(10) else { return }
+            guard delay == .seconds(12) else { return }
             #expect(apps.isPicking && apps.pickMessage == nil, "The bar asks for nothing, and its time waits")
             #expect(switches.isAllowed[caffeine] == true)
             if action != .none { events.yield(.opened) }
@@ -334,5 +334,34 @@ extension MenuBarAppsTests {
         #expect(source.presses == 1)
         #expect(switches.isAllowed[caffeine] == false)
         #expect(apps.pickMessage == nil)
+    }
+
+    /// As on an icon that only turns its app on and off. A menu holds its press until it closes, so a press that
+    /// returns has opened none.
+    @Test(.timeLimit(.minutes(1)))
+    func `after a press that opens nothing, Escape is the bar's, and a menu opened by hand gets it back`() async {
+        let (apps, _) = await hideCaffeine()
+        let events = source.events.continuation
+        var waited = false
+        apps.sleepForPick = { delay in
+            if delay == .seconds(4) { return try await Task.sleep(for: delay) }
+            guard delay == .seconds(12) else { return }
+            // The wait for a click by hand starts as the press returns.
+            #expect(apps.isPicking && !apps.pickedMenuMayBeOpen)
+            #expect(!apps.menuTakesEscape(barHasKeyboard: false) && !apps.menuTakesEscape(barHasKeyboard: true))
+            waited = true
+            events.yield(.opened)
+            try await Task.sleep(for: .seconds(60))
+        }
+        events.yield(.pressing(1))
+        events.yield(.accepted)
+        var opened = false
+        apps.pick(apps.hidden[0]) { opened = true }
+        while !opened {
+            await Task.yield()
+        }
+        #expect(waited)
+        #expect(apps.menuTakesEscape(barHasKeyboard: false))
+        apps.cancelPick()
     }
 }
