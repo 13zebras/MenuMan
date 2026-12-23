@@ -16,6 +16,21 @@ final class HangingPickTests: XCTestCase {
         return menu
     }
 
+    /// A PickHang left from an earlier run adds a second "PH" icon, and can take the press without this run's marker.
+    @MainActor
+    private func quitEarlierPickHang() -> Bool {
+        var earlier: [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.13zebras.test.PickHang")
+        }
+        // Forced, since it can't answer a normal quit while its action blocks it.
+        earlier.forEach { $0.forceTerminate() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !earlier.isEmpty, ContinuousClock.now < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        return earlier.isEmpty
+    }
+
     @MainActor
     private func launchPickHang(marker: URL) {
         let products = Bundle.main.bundleURL.deletingLastPathComponent()
@@ -31,6 +46,9 @@ final class HangingPickTests: XCTestCase {
     @MainActor
     func testPickWhileAnIconActionHangs() throws {
         let menu = try launchPickMenu()
+        guard quitEarlierPickHang() else {
+            return XCTFail("A PickHang from an earlier run is still running. Quit it with: pkill -9 -x PickHang")
+        }
         let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         launchPickHang(marker: marker)
         // The app's own Accessibility tree keeps the icon even while it's hidden.
