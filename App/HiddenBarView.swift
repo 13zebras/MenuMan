@@ -33,6 +33,14 @@ struct HiddenBarView: View, Equatable {
     /// How many arrow keys the bar got. One at either end of the row changes no selection.
     var arrowPresses = 0
     @State private var hoveredID: String?
+    /// Where each icon of the row is, in the coordinates of the bar, from its top left.
+    @State private var iconFrames: [String: CGRect] = [:]
+
+    /// The name of an icon of the row, and where that icon is.
+    struct RowLabel: Equatable {
+        let name: String
+        let icon: CGRect
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         (lhs.entries, lhs.style, lhs.spacing, lhs.message, lhs.bar) == (
@@ -56,26 +64,21 @@ struct HiddenBarView: View, Equatable {
                         }
                 }
             }
-            if style == .horizontal { rowLabel }
         }
         .padding(8)
-    }
-
-    private var rowLabel: some View {
-        let namedID = hoveredID ?? chosenID
-        // Reserve the widest name so the panel stays still as the pointer moves.
-        return ZStack {
-            ForEach(entries) { entry in
-                Text(entry.name).opacity(namedID == entry.id ? 1 : 0)
-            }
-        }
-        .font(.callout)
-        .lineLimit(1)
         .onChange(of: selection) {
             if selection != nil { hoveredID = nil }
         }
         // The label names what was chosen last, by the pointer or by a key.
         .onChange(of: arrowPresses) { hoveredID = nil }
+        .onChange(of: rowLabel, initial: true) { bar.showRowLabel(rowLabel) }
+    }
+
+    /// The row has no room for names. The bar shows this one below itself, so that the row is no taller for it.
+    private var rowLabel: RowLabel? {
+        guard style == .horizontal, let id = hoveredID ?? chosenID, let icon = iconFrames[id],
+              let entry = entries.first(where: { $0.id == id }) else { return nil }
+        return RowLabel(name: entry.name, icon: icon)
     }
 
     @ViewBuilder private var items: some View {
@@ -105,6 +108,9 @@ struct HiddenBarView: View, Equatable {
                     .buttonStyle(.plain)
                     .background(highlight(entry), in: RoundedRectangle(cornerRadius: 6).inset(by: -3))
                     .accessibilityAddTraits(chosenID == entry.id ? .isSelected : [])
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        iconFrames[entry.id] = $0
+                    }
                     .onContinuousHover { phase in
                         switch phase {
                         case .active: hoveredID = entry.id

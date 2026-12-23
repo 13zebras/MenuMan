@@ -16,6 +16,9 @@ final class HiddenBar: NSObject {
     private var updates: Task<Void, Never>?
     private var content: NSHostingController<HiddenBarView>?
     private let backdrop = HiddenBarBackdrop()
+    private let rowLabel = HiddenBarLabel()
+    /// Only while it is open.
+    private var placement: HiddenBarPlacement?
     private var localClicks: Any?
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
@@ -42,14 +45,11 @@ final class HiddenBar: NSObject {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(panelLostKeyboard), name: NSWindow.didResignKeyNotification, object: panel,
         )
         // A hosting view directly sizing the window can trigger a constraint update loop on macOS 27.
-        panel.contentView = backdrop.view
+        backdrop.install(in: panel)
         backdrop.view.addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
             userInfo: nil,
@@ -66,6 +66,7 @@ final class HiddenBar: NSObject {
             hasMenuBar: screen.hasMenuBar,
         )
         self.apps = apps
+        self.placement = placement
         dismissalClick = nil
         closing = preferences.barClosing
         updates = Task {
@@ -115,10 +116,19 @@ final class HiddenBar: NSObject {
         controller.view.frame = NSRect(origin: .zero, size: frame.size)
         panel.contentView?.addSubview(controller.view)
         content = controller
-        panel.invalidateShadow()
         panel.orderFrontRegardless()
+        backdrop.castShadow(of: panel)
         // The app in front stays in front. Only the keys come to the bar.
         if keys != nil { panel.makeKey() }
+    }
+
+    /// From the row, when the pointer or the keyboard goes to another icon. Nil when it names none.
+    func showRowLabel(_ label: HiddenBarView.RowLabel?) {
+        guard let label, let placement, let look = backdrop.look, isVisible else { return rowLabel.hide() }
+        rowLabel.show(
+            label.name, below: panel, centeredAt: panel.frame.minX + label.icon.midX, placement: placement,
+            look: look,
+        )
     }
 
     /// Nil while the time must not run. It must not end a pick before its menu opens, or while its icon waits for a
@@ -259,6 +269,8 @@ final class HiddenBar: NSObject {
         watchClicks(false)
         escape.set(nil)
         stopWatchingKeys()
+        rowLabel.hide()
+        placement = nil
         panel.orderOut(nil)
         content?.view.removeFromSuperview()
         content = nil

@@ -39,6 +39,8 @@ public final class MenuBarApps {
 
     public private(set) var running: [RunningApp]
     private var withIcons: Set<String> = []
+    /// Whether Accessibility found an icon in each running app that it has read.
+    @ObservationIgnored private var iconsRead: [RunningApp: Bool] = [:]
     public private(set) var pickMessage: String?
     @ObservationIgnored private(set) var picking: Task<Void, Never>?
     @ObservationIgnored private var watchingPick: Task<Void, Never>?
@@ -213,8 +215,11 @@ public final class MenuBarApps {
     /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
     /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
     /// the bar then has the keyboard.
+    ///
+    /// Escape closes every menu, so the bar gets the next one. A window needn't close for it, and the bar that stays
+    /// open beside it could then never be closed with Escape. So that Escape is the bar's.
     public func menuTakesEscape(barHasKeyboard: Bool) -> Bool {
-        pickedMenuMayBeOpen && (!barDismissed || barHasKeyboard)
+        pickedMenuMayBeOpen && openItem != .window && (!barDismissed || barHasKeyboard)
     }
 
     public func barClosed() {
@@ -304,6 +309,7 @@ public final class MenuBarApps {
     /// Reads the menu bar again. For launch, and after a permission is given: call `MenuBarSwitches.applyLists()`
     /// first.
     public func refresh() {
+        iconsRead = [:]
         readIcons(after: .zero)
     }
 
@@ -314,12 +320,25 @@ public final class MenuBarApps {
             hasAccessibility = source.hasAccessibility
             // Apple's items have a switch, or can't be hidden.
             let readable = running.filter { $0.bundleID != ownBundleID && !$0.bundleID.hasPrefix("com.apple.") }
-            let found = hasAccessibility ? await source.withIcons(readable) : []
+            // macOS shows each read in its access indicator in the menu bar. So an app is read once, when it has had
+            // the time to show its icon, and a quit or the launch of one of Apple's apps reads nothing.
+            let unread = readable.filter { iconsRead[$0] == nil }
+            let found = hasAccessibility ? await source.withIcons(unread) : []
             guard !Task.isCancelled else { return }
-            withIcons = found
+            if hasAccessibility {
+                let stillRunning = Set(readable)
+                iconsRead = iconsRead.filter { stillRunning.contains($0.key) }
+                for app in unread {
+                    iconsRead[app] = found.contains(app.bundleID)
+                }
+            } else {
+                iconsRead = [:]
+            }
+            withIcons = Set(iconsRead.filter(\.value).map(\.key.bundleID))
             // Any of its processes can own the icon.
             let littleSnitch = readable.map(\.bundleID).filter { $0.hasPrefix("at.obdev.littlesnitch") }
-            littleSnitchIsUnreadable = hasAccessibility && !littleSnitch.isEmpty && found.isDisjoint(with: littleSnitch)
+            littleSnitchIsUnreadable = hasAccessibility && !littleSnitch.isEmpty
+                && withIcons.isDisjoint(with: littleSnitch)
 
             // On MenuMan's first launch, no app is new. An incomplete list would make the rest look new later.
             if hasAccessibility, switches.problem != .noAccess, switches.problem != .unreadable {
@@ -330,7 +349,8 @@ public final class MenuBarApps {
             log.notice("""
             Menu bar apps: \(LogDetail.text(bundleIDs), privacy: .public), \
             new: \(LogDetail.text(new), privacy: .public), \
-            read with Accessibility: \(LogDetail.text(found), privacy: .public), access: \(self.hasAccessibility)
+            read with Accessibility: \(LogDetail.text(self.withIcons), privacy: .public), \
+            access: \(self.hasAccessibility)
             """)
             // It tells that the user runs Little Snitch.
             if LogDetail.namesApps { log.notice("Little Snitch is unreadable: \(self.littleSnitchIsUnreadable)") }

@@ -143,12 +143,14 @@ extension MenuBarAppsTests {
         while !opened {
             await Task.yield()
         }
-        #expect(apps.isPicking && apps.menuTakesEscape(barHasKeyboard: false), "The bar of the pick waits for it")
+        #expect(apps.isPicking, "The time of the pick's bar waits for it")
+        // Escape closes a menu, but needn't close a window. So beside a window, Escape is the bar's at once.
+        #expect(apps.menuTakesEscape(barHasKeyboard: false) == menu)
         // No closing is reported. The bar closes, the shortcut opens it beside the menu, and it closes again.
         for _ in 1 ... 2 {
             apps.barClosed()
             #expect(!apps.isPicking, "The time of a later bar runs")
-            #expect(apps.menuTakesEscape(barHasKeyboard: true), "The shortcut can open the bar beside the menu")
+            #expect(apps.menuTakesEscape(barHasKeyboard: true) == menu, "The shortcut can open the bar beside it")
             #expect(!apps.menuTakesEscape(barHasKeyboard: false), "The bar gets Escape when it loses the keyboard")
             apps.barToggled(byClick: false)
             #expect(switches.picked == caffeine && switches.isAllowed[caffeine] == true)
