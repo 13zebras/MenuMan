@@ -44,7 +44,7 @@ public final class MenuBarApps {
     @ObservationIgnored private var watchingPick: Task<Void, Never>?
     @ObservationIgnored private(set) var pickTimeout: Task<Void, Never>?
     @ObservationIgnored var sleepForPick: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    private enum Phase { case waiting, accepted, manual, opened }
+    private enum Phase { case waiting, accepted, opened }
     private var phase = Phase.waiting
     private var barDismissed = false
     private enum OpenItem { case menu, window }
@@ -166,9 +166,7 @@ public final class MenuBarApps {
     /// The click on some icons opens nothing, as on one that only turns its app on and off. Such an icon stays for a
     /// while, so that the user can click it by hand.
     private func allowManualClick() async {
-        guard await (try? sleepForPick(.seconds(2))) != nil, !Task.isCancelled else { return }
-        phase = .manual
-        guard await (try? sleepForPick(.seconds(10))) != nil, !Task.isCancelled else { return }
+        guard await (try? sleepForPick(.seconds(12))) != nil, !Task.isCancelled else { return }
         cancelPick()
     }
 
@@ -207,14 +205,17 @@ public final class MenuBarApps {
     public var isPicking: Bool { switches.picked != nil && !barDismissed }
 
     /// From just before the press on the picked app's icon until its menu has closed, or the press has failed. Not
-    /// while the icon waits for a click by hand.
-    public var pickedMenuMayBeOpen: Bool { phase != .manual && owner != nil }
+    /// after a press that returned, until something opens: a menu holds its press, so its opening is heard first.
+    public var pickedMenuMayBeOpen: Bool { phase != .accepted && owner != nil }
 
     /// True while Escape is for a picked menu, and not for the bar. A bar that opens later has its own Escape: a
     /// click that opens it closes a menu that is still open. Only the shortcut can open it beside that menu, and
     /// the bar then has the keyboard.
+    ///
+    /// Escape closes every menu, so the bar gets the next one. A window needn't close for it, and the bar that stays
+    /// open beside it could then never be closed with Escape. So that Escape is the bar's.
     public func menuTakesEscape(barHasKeyboard: Bool) -> Bool {
-        pickedMenuMayBeOpen && (!barDismissed || barHasKeyboard)
+        pickedMenuMayBeOpen && openItem != .window && (!barDismissed || barHasKeyboard)
     }
 
     public func barClosed() {

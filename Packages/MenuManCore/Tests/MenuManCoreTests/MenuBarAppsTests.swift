@@ -334,13 +334,13 @@ extension MenuBarAppsTests {
 
 extension MenuBarAppsTests {
     /// A sleep can complete normally just before the task is cancelled on the main actor.
-    @Test(.timeLimit(.minutes(1)), arguments: [Duration.milliseconds(700), .seconds(4), .seconds(10)])
+    @Test(.timeLimit(.minutes(1)), arguments: [Duration.milliseconds(700), .seconds(4), .seconds(12)])
     func `a cancelled delay cannot start a press or end the next pick`(interrupted: Duration) async {
         source.running = [app(caffeine), app(timer)]
         let (apps, switches) = await launch()
         switches.move(caffeine, to: .hidden)
         switches.move(timer, to: .hidden)
-        if interrupted == .seconds(10) { source.events.continuation.yield(.accepted) }
+        if interrupted == .seconds(12) { source.events.continuation.yield(.accepted) }
         apps.sleepForPick = { [unowned apps] delay in
             if delay == interrupted {
                 apps.sleepForPick = { try await Task.sleep(for: $0) }
@@ -365,7 +365,7 @@ extension MenuBarAppsTests {
         events.yield(.accepted)
         var resume: CheckedContinuation<Void, Never>?
         apps.sleepForPick = { delay in
-            if delay == .seconds(2) {
+            if delay == .seconds(12) {
                 await withCheckedContinuation {
                     resume = $0
                     events.yield(.opened)

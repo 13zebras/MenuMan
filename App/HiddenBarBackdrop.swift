@@ -1,24 +1,43 @@
 import AppKit
 import MenuManCore
 
-/// The background and the border of the hidden bar. They style MenuMan's own panel only, never the menu bar.
+/// The background and the border of the hidden bar. They style MenuMan's own panels only, never the menu bar.
 final class HiddenBarBackdrop {
-    private static let cornerRadius: CGFloat = 12
+    private let cornerRadius: CGFloat
 
     /// The panel's content view. The entries of the bar lie over the background.
     let view = NSView()
     /// Nil until the bar opens, and after it closes, so that each opening reads the Mac's appearance.
     private var shown: (background: NSView, look: HiddenBarLook)?
 
-    init() {
+    private let shadow = HiddenBarShadow()
+
+    var look: HiddenBarLook? { shown?.look }
+
+    init(cornerRadius: CGFloat = 12) {
+        self.cornerRadius = cornerRadius
         view.wantsLayer = true
-        view.layer?.cornerRadius = Self.cornerRadius
+        view.layer?.cornerRadius = cornerRadius
         view.layer?.masksToBounds = true
+    }
+
+    /// Makes `view` all that the panel shows.
+    func install(in panel: NSPanel) {
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        // The system's shadow has a light rim, which no setting takes away. `castShadow` draws one without it.
+        panel.hasShadow = false
+        panel.contentView = view
+    }
+
+    /// After the panel has its place and its size.
+    func castShadow(of panel: NSPanel) {
+        shadow.show(around: panel, cornerRadius: cornerRadius)
     }
 
     func show(_ look: HiddenBarLook, in panel: NSPanel) {
         guard look != shown?.look else { return }
-        clear()
+        shown?.background.removeFromSuperview()
         let inDarkMode = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let isDark = look.isDark(inDarkMode: inDarkMode)
         // Dark glass and a custom colour don't follow the Mac's appearance, so the text follows them.
@@ -28,26 +47,28 @@ final class HiddenBarBackdrop {
         let background: NSView
         switch look.background {
         case .system:
-            background = Self.blur()
-        case .glass, .darkGlass:
+            let blur = NSVisualEffectView()
+            blur.material = .menu
+            blur.state = .active
+            background = blur
+        case .glass, .darkGlass, .custom:
             let glass = NSGlassEffectView()
-            glass.cornerRadius = Self.cornerRadius
+            glass.cornerRadius = cornerRadius
             // Without the shade, the two kinds of glass are the same in dark mode. A black tint makes the glass grey.
-            if look.background == .darkGlass {
-                let shade = NSView()
-                shade.wantsLayer = true
-                shade.layer?.backgroundColor = CGColor(gray: 0, alpha: 0.4)
-                glass.contentView = shade
+            var color = look.background == .darkGlass ? CGColor(gray: 0, alpha: 0.4) : nil
+            if look.background == .custom {
+                // Clear glass shows the most of what is behind a colour that is nearly clear, and its blur keeps the
+                // names readable. The material of a menu hides nearly all of it.
+                glass.style = .clear
+                color = Self.color(look.backgroundColor, alpha: look.backgroundOpacity)
+            }
+            if let color {
+                let fill = NSView()
+                fill.wantsLayer = true
+                fill.layer?.backgroundColor = color
+                glass.contentView = fill
             }
             background = glass
-        case .custom:
-            // The blur keeps the names readable through a colour that is nearly clear.
-            background = Self.blur()
-            let fill = NSView(frame: background.bounds)
-            fill.autoresizingMask = [.width, .height]
-            fill.wantsLayer = true
-            fill.layer?.backgroundColor = Self.color(look.backgroundColor, alpha: look.backgroundOpacity)
-            background.addSubview(fill)
         }
         background.frame = view.bounds
         background.autoresizingMask = [.width, .height]
@@ -55,9 +76,12 @@ final class HiddenBarBackdrop {
         shown = (background, look)
 
         let line: CGFloat = isDark ? 1 : 0
+        // hsl(240 6% 29%): what a faint white line gives on the material of a menu, here on every background.
+        let hairline = isDark ? CGColor(srgbRed: 0.2726, green: 0.2726, blue: 0.3074, alpha: 1)
+            : CGColor(gray: 0, alpha: 0.14)
         view.layer?.borderWidth = look.border == .none ? 0 : 1
         view.layer?.borderColor = switch look.border {
-        case .hairline: CGColor(gray: line, alpha: isDark ? 0.16 : 0.14)
+        case .hairline: hairline
         case .strong: CGColor(gray: line, alpha: isDark ? 0.48 : 0.42)
         case .custom: Self.color(look.borderColor, alpha: 1)
         case .none: nil
@@ -65,15 +89,9 @@ final class HiddenBarBackdrop {
     }
 
     func clear() {
+        shadow.hide()
         shown?.background.removeFromSuperview()
         shown = nil
-    }
-
-    private static func blur() -> NSVisualEffectView {
-        let blur = NSVisualEffectView()
-        blur.material = .menu
-        blur.state = .active
-        return blur
     }
 
     private static func color(_ color: BarColor, alpha: Double) -> CGColor {

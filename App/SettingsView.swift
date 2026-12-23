@@ -167,9 +167,9 @@ struct SettingsView: View {
                 Text("Hidden bar background")
                 HStack(spacing: 12) {
                     Picker("Hidden bar background", selection: $preferences.barLook.background) {
-                        Text("System").tag(HiddenBarLook.Background.system)
-                        Text("Glass").tag(HiddenBarLook.Background.glass)
-                        Text("Dark glass").tag(HiddenBarLook.Background.darkGlass)
+                        radioName("System").tag(HiddenBarLook.Background.system)
+                        radioName("Glass").tag(HiddenBarLook.Background.glass)
+                        radioName("Dark glass").tag(HiddenBarLook.Background.darkGlass)
                         Text("Custom color").tag(HiddenBarLook.Background.custom)
                     }
                     .pickerStyle(.radioGroup)
@@ -193,9 +193,9 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     // The custom colour is last, as for the background, so that its colour well follows it.
                     Picker("Hidden bar border", selection: $preferences.barLook.border) {
-                        Text("Hairline").tag(HiddenBarLook.Border.hairline)
-                        Text("Strong").tag(HiddenBarLook.Border.strong)
-                        Text("None").tag(HiddenBarLook.Border.none)
+                        radioName("Hairline").tag(HiddenBarLook.Border.hairline)
+                        radioName("Strong").tag(HiddenBarLook.Border.strong)
+                        radioName("None").tag(HiddenBarLook.Border.none)
                         Text("Custom color").tag(HiddenBarLook.Border.custom)
                     }
                     .pickerStyle(.radioGroup)
@@ -208,6 +208,11 @@ struct SettingsView: View {
         .labelsHidden()
         .padding(.horizontal, SettingsLayout.inset)
         .frame(minHeight: SettingsLayout.rowHeight)
+    }
+
+    /// A row of radio buttons leaves too little room between a name and the next button to tell whose name it is.
+    private func radioName(_ name: String) -> some View {
+        Text(name).padding(.trailing, 4)
     }
 
     private func color(_ path: WritableKeyPath<HiddenBarLook, BarColor>) -> Binding<Color> {
