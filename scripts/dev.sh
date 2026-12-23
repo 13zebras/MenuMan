@@ -206,6 +206,11 @@ case "${1:-}" in
         ;;
     ui-test)
         require_test_id "${2:-}"
+        # The tests start their own copy, and the two copies would turn the same switches on and off. The running copy
+        # isn't quit and started again here: its lists would be gone, and someone may be looking at it.
+        ! pgrep -qx "${DEV_APP%.app}" || fail "${DEV_APP%.app} is already running, and the UI tests fail next to it." \
+            "They also empty its Hidden and Always Hidden lists, so note them first. Quit it, and run this again." \
+            "In a VM: ./scripts/dev.sh vm 'pkill -x \"${DEV_APP%.app}\"'"
         generate
         unlock_keychain
         only=()
