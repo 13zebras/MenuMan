@@ -14,6 +14,15 @@ enum MenuBar {
         return try icons(in: XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").snapshot())
     }
 
+    /// A click on MenuMan's icon like the mouse's. The clicks of `XCUIElement` all have the event number 0, and a
+    /// real mouse's don't. The test runner may not post one, so the DEV app posts it.
+    static func realClick(_: XCUIElement) {
+        DistributedNotificationCenter.default().postNotificationName(
+            .init("com.13zebras.MenuMan.dev.clickIcon"), object: nil, deliverImmediately: true,
+        )
+        usleep(400_000)
+    }
+
     /// The middle of the part between the last menu and the first icon, on the menu bar that has `icon`.
     static func emptySpot(leftOf icon: XCUIElement) throws -> XCUICoordinate {
         let own = icon.frame

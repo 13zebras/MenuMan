@@ -23,8 +23,9 @@ final class HiddenBar: NSObject {
     private var otherClicks: Any?
     private weak var apps: MenuBarApps?
     private var keys: Any?
-    private var dismissalClick: Int64?
-    /// When the press came that `dismissalClick` belongs to.
+    /// A press in a menu bar closed the bar. Its release may still come to MenuMan's icon.
+    private var dismissedByPress = false
+    /// When the press came that `dismissedByPress` belongs to.
     private var dismissalTime: TimeInterval = 0
     private var closing = HiddenBarClosing()
     private lazy var timer = HiddenBarTimer { [weak self] in self?.timerDelay } onEnd: { [weak self] in self?.close() }
@@ -67,7 +68,7 @@ final class HiddenBar: NSObject {
         )
         self.apps = apps
         self.placement = placement
-        dismissalClick = nil
+        dismissedByPress = false
         closing = preferences.barClosing
         updates = Task {
             let states = Observations {
@@ -280,18 +281,17 @@ final class HiddenBar: NSObject {
 
 /// The clicks and the keys that the bar watches.
 extension HiddenBar {
-    /// The global monitor can see mouse-down before the status item gets the click. Its window's frame
-    /// doesn't cover copies on other displays, so match the two halves of the click by number.
-    func dismissedByClick(_ mouseUp: NSEvent) -> Bool {
-        defer { dismissalClick = nil }
-        guard let dismissalClick else { return false }
-        return dismissalClick == mouseUp.cgEvent?.getIntegerValueField(.mouseEventNumber)
+    /// The global monitor sees the press before the status item gets the release. The two can't be matched by
+    /// event number: the release that macOS 27 brings to the icon has the number 0, and a mouse's press doesn't.
+    func dismissedByClick(_: NSEvent) -> Bool {
+        defer { dismissedByPress = false }
+        return dismissedByPress
     }
 
-    /// Made-up clicks, such as those of a UI test, all have the number 0, so only the time tells a later press from
-    /// the one that closed the bar. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were measured.
+    /// Any later press starts a new click. macOS brings one press on MenuMan's icon twice. Up to 10 ms apart were
+    /// measured.
     func forgetDismissal(before press: NSEvent) {
-        if dismissalClick == 0, abs(press.timestamp - dismissalTime) > 0.1 { dismissalClick = nil }
+        if dismissedByPress, abs(press.timestamp - dismissalTime) > 0.1 { dismissedByPress = false }
     }
 
     private func watchClicks(_ isOn: Bool) {
@@ -307,7 +307,7 @@ extension HiddenBar {
             dismissalTime = event.timestamp
             let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
                 && NSScreen.withMenuBar(at: NSEvent.mouseLocation) != nil
-            dismissalClick = asksForBar ? event.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
+            dismissedByPress = asksForBar
             close()
         }
         localClicks = NSEvent.addLocalMonitorForEvents(matching: clicks) { event in

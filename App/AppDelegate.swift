@@ -56,6 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
         )
         showMenuBarItem()
+        #if DEBUG
+            DistributedNotificationCenter.default().addObserver(
+                forName: .init("com.13zebras.MenuMan.dev.clickIcon"), object: nil, queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.menuBarItem?.postRealClick() }
+            }
+        #endif
         emptyMenuBarClicks = EmptyMenuBarClicks(
             barIsOpen: { [hiddenBar] in hiddenBar.isVisible },
             onPress: { [hiddenBar] in hiddenBar.forgetDismissal(before: $0) },
