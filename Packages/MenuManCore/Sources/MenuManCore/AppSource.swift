@@ -144,18 +144,24 @@ public final class WorkspaceApps: AppSource {
 
     /// A hidden icon keeps its old AX position. Only a system-wide hit test tells us it's really there.
     private nonisolated static func isOnScreen(_ icon: AXUIElement) -> Bool {
-        guard let position = value(of: kAXPositionAttribute, in: icon),
-              let size = value(of: kAXSizeAttribute, in: icon),
-              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return false }
-        var frame = CGRect.zero
-        // swiftlint:disable force_cast
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin),
-              AXValueGetValue(size as! AXValue, .cgSize, &frame.size), !frame.isEmpty else { return false }
-        // swiftlint:enable force_cast
+        guard let frame = frame(of: icon) else { return false }
         let system = AXUIElementCreateSystemWide()
         var hit: AXUIElement?
         AXUIElementCopyElementAtPosition(system, Float(frame.midX), Float(frame.midY), &hit)
         return hit == icon
+    }
+
+    /// Nil also for an empty one.
+    fileprivate nonisolated static func frame(of icon: AXUIElement) -> CGRect? {
+        guard let position = value(of: kAXPositionAttribute, in: icon),
+              let size = value(of: kAXSizeAttribute, in: icon),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var frame = CGRect.zero
+        // swiftlint:disable force_cast
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &frame.size), !frame.isEmpty else { return nil }
+        // swiftlint:enable force_cast
+        return frame
     }
 
     nonisolated static func value(of attribute: String, in element: AXUIElement) -> CFTypeRef? {
@@ -249,15 +255,37 @@ private final class IconObserver {
             CFRunLoopWakeUp(loop)
         }
         guard allowed else { return }
-        AXUIElementSetMessagingTimeout(icon, 0.25)
-        var result = AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
-        if result == .actionUnsupported {
-            result = AXUIElementPerformAction(icon, kAXPressAction as CFString)
-        }
+        let result = press(icon)
         // A menu tracking loop can outlast the AX timeout. Never retry an ambiguous press.
         guard result == .success || result == .cannotComplete else { return }
         if result == .success { events.yield(.accepted) }
         CFRunLoopRun()
+    }
+
+    private func press(_ icon: AXUIElement) -> AXError {
+        // Spotlight's icon reports that a press worked, but only a click opens it.
+        if NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == AppleItem.spotlight { return click(icon) }
+        AXUIElementSetMessagingTimeout(icon, 0.25)
+        let result = AXUIElementPerformAction(icon, kAXShowMenuAction as CFString)
+        return result == .actionUnsupported ? AXUIElementPerformAction(icon, kAXPressAction as CFString) : result
+    }
+
+    /// Clicks like the mouse, and puts the pointer back.
+    private func click(_ icon: AXUIElement) -> AXError {
+        guard let frame = WorkspaceApps.frame(of: icon) else { return .failure }
+        let pointer = CGEvent(source: nil)?.location
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(
+                mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: frame.midX, y: frame.midY),
+                mouseButton: .left,
+            )
+            // Not the modifier keys that the user still holds.
+            event?.flags = []
+            event?.post(tap: .cghidEventTap)
+            usleep(80000)
+        }
+        if let pointer { CGWarpMouseCursorPosition(pointer) }
+        return .success
     }
 
     private func receive(_ name: String, element: AXUIElement) {

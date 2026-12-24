@@ -15,13 +15,14 @@ public struct AppleItem: Sendable, Equatable {
 
     /// Control Center opens the panels of its modules.
     static let controlCenter = "com.apple.controlcenter"
+    /// The app that shows Spotlight's icon.
+    static let spotlight = "com.apple.campo"
 
     public static let all = [
         // SystemUIServer shows every older menu extra, so they hide together.
         AppleItem("com.apple.systemuiserver", "Time Machine, VPN, and Other Extras", "clock.arrow.circlepath"),
         AppleItem("com.apple.TextInputMenuAgent", "Text Input", "keyboard"),
-        // The app that shows Spotlight's icon.
-        AppleItem("com.apple.campo", "Spotlight", "magnifyingglass"),
+        AppleItem(spotlight, "Spotlight", "magnifyingglass"),
         AppleItem("com.apple.menuextra.wifi", "Wi‑Fi", "wifi", module: "WiFi"),
         AppleItem("com.apple.menuextra.bluetooth", "Bluetooth", "dot.radiowaves.right", module: "Bluetooth"),
         AppleItem("com.apple.menuextra.sound", "Sound", "speaker.wave.2.fill", module: "Sound"),
