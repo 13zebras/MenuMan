@@ -94,7 +94,8 @@ final class AppleItemTests: XCTestCase {
         _ id: String, _ name: String, _ item: XCUIElement, through setting: Setting,
         values: (hidden: NSObject, old: NSObject),
     ) throws {
-        XCTAssertTrue(item.waitForExistence(timeout: 15), "\(name) is in the menu bar")
+        // Time Machine's icon appears about 16 seconds after SystemUIServer starts.
+        XCTAssertTrue(item.waitForExistence(timeout: 30), "\(name) is in the menu bar")
         let app = launchMenuMan(hiding: id)
         defer { app.terminate() }
         XCTAssertTrue(item.waitForNonExistence(timeout: 5), "MenuMan hides \(name)")
