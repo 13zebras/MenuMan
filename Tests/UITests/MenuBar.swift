@@ -5,10 +5,10 @@ import XCTest
 @MainActor
 enum MenuBar {
     /// The frame of every icon. The menu bar's process lists them all, also the pill that macOS shows while an app
-    /// uses Accessibility, and that one twice.
+    /// uses Accessibility, and that one twice. Time Machine's icon has the type `other`.
     static func iconFrames() throws -> [CGRect] {
         func icons(in element: any XCUIElementSnapshot) -> [CGRect] {
-            let isIcon = [.button, .menuBarItem, .statusItem].contains(element.elementType)
+            let isIcon = [.button, .menuBarItem, .statusItem, .other].contains(element.elementType)
             return (isIcon ? [element.frame] : []) + element.children.flatMap(icons)
         }
         return try icons(in: XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").snapshot())
