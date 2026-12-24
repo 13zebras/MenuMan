@@ -28,8 +28,9 @@ struct TrackedAppsTests {
     @Test
     func `adds a record with the switch on, and removes it without a trace`() throws {
         var apps = try TrackedApps(data: fixture())
-        apps.add("com.apple.systemuiserver")
-        apps.add(caffeine)
+        // The macro can't call what changes `apps`.
+        let added = [apps.add("com.apple.systemuiserver"), apps.add(caffeine)]
+        #expect(added == [true, false])
         #expect(apps.isAllowed == [caffeine: true, timer: true, "com.apple.systemuiserver": true])
         let records = try #require(try PropertyListSerialization.propertyList(from: apps.data(), format: nil) as? [Any])
         let location = ["bundle": ["_0": "com.apple.systemuiserver"]]
@@ -41,6 +42,19 @@ struct TrackedAppsTests {
         apps.remove("com.apple.systemuiserver")
         apps.remove("com.example.unknown")
         #expect(try text(apps.data()) == text(fixture()))
+    }
+
+    @Test
+    func `leaves a record whose switch it can't read, and adds no second one for its app`() throws {
+        let records = [["bundle": ["_0": "com.apple.systemuiserver"]], ["isAllowed": "maybe"]]
+        let data = try binary(records + [["bundle": ["_0": caffeine]], ["isAllowed": true]])
+        var apps = try TrackedApps(data: data)
+        let added = apps.add("com.apple.systemuiserver")
+        #expect(!added)
+        apps.remove("com.apple.systemuiserver")
+        #expect(try text(apps.data()) == text(data))
+        apps.remove(caffeine)
+        #expect(try text(apps.data()) == text(binary(records)))
     }
 
     @Test

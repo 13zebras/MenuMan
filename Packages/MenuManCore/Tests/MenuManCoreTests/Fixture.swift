@@ -147,16 +147,20 @@ final class FakeSource: AppSource {
 @MainActor
 final class FakeModules: ModuleStore {
     var values: [String: Any]
+    var failsReads = false
+    var failsWrites = false
 
     init(_ values: [String: Any] = [:]) {
         self.values = values
     }
 
-    func value(of module: String) -> Any? {
-        values[module]
+    func value(of module: String) throws -> Any? {
+        if failsReads { throw SwitchProblem.unreadable }
+        return values[module]
     }
 
-    func set(_ value: Any?, for module: String) {
+    func set(_ value: Any?, for module: String) throws {
+        if failsWrites { throw SwitchProblem.writeFailed }
         values[module] = value
     }
 }

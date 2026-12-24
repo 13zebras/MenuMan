@@ -7,7 +7,7 @@ import os
 @Observable
 public final class MenuBarSwitches {
     /// Whether each app's switch is on, by bundle ID. Holds every app that macOS tracks.
-    public private(set) var isAllowed: [String: Bool] = [:]
+    public internal(set) var isAllowed: [String: Bool] = [:]
     /// Bundle IDs, in the order of the hidden bar.
     public private(set) var hidden: [String] {
         didSet {
@@ -62,7 +62,7 @@ public final class MenuBarSwitches {
     var dismissed: Set<String> = []
 
     /// Pending moves to Visible survive a quit, even for apps MenuMan never hid.
-    private var waitingToShow: Set<String> {
+    var waitingToShow: Set<String> {
         didSet {
             guard waitingToShow != oldValue else { return }
             defaults.set(waitingToShow.sorted(), forKey: Keys.waitingToShow)
@@ -70,7 +70,7 @@ public final class MenuBarSwitches {
     }
 
     /// Switches MenuMan turned off and must restore, even after a crash.
-    private var toTurnOn: Set<String> {
+    var toTurnOn: Set<String> {
         didSet {
             guard toTurnOn != oldValue else { return }
             defaults.set(toTurnOn.sorted(), forKey: Keys.toTurnOn)
@@ -78,7 +78,7 @@ public final class MenuBarSwitches {
     }
 
     /// Switches temporarily turned on for apps that were off before MenuMan touched them.
-    private var toTurnOff: Set<String> {
+    var toTurnOff: Set<String> {
         didSet {
             guard toTurnOff != oldValue else { return }
             defaults.set(toTurnOff.sorted(), forKey: Keys.toTurnOff)
@@ -100,7 +100,7 @@ public final class MenuBarSwitches {
     @ObservationIgnored let modules: any ModuleStore?
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let ownBundleID: String?
-    @ObservationIgnored private let log = Logger(
+    @ObservationIgnored let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "switches",
     )
 
@@ -211,14 +211,21 @@ extension MenuBarSwitches {
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
         toTurnOff = toTurnOff.filter { group(of: $0) != .visible }
-        applyModules(hiding: [])
-        guard !toTurnOn.isEmpty || !toTurnOff.isEmpty || !added.isEmpty else { return true }
-        update { apps in
-            for id in toTurnOn { apps.setAllowed(true, for: id) }
-            for id in toTurnOff { apps.setAllowed(false, for: id) }
-            for id in added { apps.remove(id) }
+        var restored = true
+        if !toTurnOn.isEmpty || !toTurnOff.isEmpty || !added.isEmpty {
+            update { apps in
+                for id in toTurnOn { apps.setAllowed(true, for: id) }
+                for id in toTurnOff { apps.setAllowed(false, for: id) }
+                for id in added { apps.remove(id) }
+            }
+            restored = updateProblem == nil
         }
-        return updateProblem == nil
+        // After the switches, whose update would clear this problem.
+        if !applyModules(hiding: []) {
+            updateProblem = .writeFailed
+            restored = false
+        }
+        return restored
     }
 
     func switchesChanged() {
@@ -232,7 +239,7 @@ extension MenuBarSwitches {
         }
     }
 
-    private func takeOutsideChanges(from current: [String: Bool]) {
+    func takeOutsideChanges(from current: [String: Bool]) {
         // Ending a pick can make a deferred rule mask an outside switch-on. New records don't count.
         hidden = hidden.filter { temporarilyShown($0) || isAllowed[$0] != false || current[$0] != true }
         // Before the write of a pick, its switch is still off.
@@ -272,109 +279,7 @@ extension MenuBarSwitches {
             (toTurnOn, toTurnOff, added) = recorded
             throw SwitchProblem.writeFailed
         }
-        applyModules(hiding: listed)
-    }
-
-    /// Reads the switches, and lets `change` edit them, on the data that a write can start from.
-    /// - Returns: The edited switches, and what they were at the last read.
-    private func edited(
-        by change: (inout TrackedApps) throws -> Void,
-    ) throws -> (apps: TrackedApps, before: [String: Bool]) {
-        var data = try store.read()
-        var apps = try TrackedApps(data: data)
-        var before = apps.isAllowed
-        // Whatever reads first, the lists must not undo an outside change to a switch written without a check.
-        if unchecked, !listsWin { takeOutsideChanges(from: before) }
-        unchecked = false
-        let recorded = (toTurnOn, toTurnOff, added)
-        // Until something is written, there is no more to restore than before.
-        let forgetStaged = { [self] in
-            toTurnOn.formIntersection(recorded.0)
-            toTurnOff.formIntersection(recorded.1)
-            added.formIntersection(recorded.2)
-        }
-        do {
-            try change(&apps)
-            // A write replaces the records of every app. One made from an old read would undo what macOS did since.
-            for attempt in 1 ... 3 {
-                guard apps.isAllowed != before, case let latest = try store.read(), latest != data else { break }
-                forgetStaged()
-                // What differs from the read before is an outside change, as after a report.
-                isAllowed = before
-                data = latest
-                apps = try TrackedApps(data: data)
-                before = apps.isAllowed
-                if !listsWin { takeOutsideChanges(from: before) }
-                // Only after the last read is taken in too: a retry reads again, and would undo its change.
-                guard attempt < 3 else { throw SwitchProblem.writeFailed }
-                try change(&apps)
-            }
-        } catch {
-            forgetStaged()
-            throw error
-        }
-        return (apps, before)
-    }
-
-    /// Reads the switches, lets `change` edit them, and saves them if they differ.
-    private func update(_ change: (inout TrackedApps) throws -> Void) {
-        stuck = nil
-        writeFailed = false
-        do {
-            let (apps, before) = try edited(by: change)
-            isAllowed = before
-            let wanted = apps.isAllowed
-            guard wanted != before else {
-                forgetRestored(before)
-                listsWin = false
-                updateProblem = nil
-                return
-            }
-            let saved = Result { try store.write(apps.data()) }
-            if case .failure = saved { writeFailed = true }
-            let now: [String: Bool]
-            do {
-                now = try TrackedApps(data: store.read()).isAllowed
-            } catch {
-                // Whatever a write that failed did to a switch, the user didn't do it.
-                if case .failure = saved { listsWin = true }
-                // That failure says more than its check: the write is tried again, and a toggle rolls back.
-                try saved.get()
-                // An outside change is now one that differs from what was written.
-                isAllowed = wanted
-                unchecked = true
-                throw error
-            }
-            let changed = wanted.filter { before[$0.key] != $0.value }
-            let applied = changed.allSatisfy { now[$0.key] == $0.value }
-            forgetRestored(now)
-            // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it, as
-            // the user's decision. While the lists win, it is none.
-            isAllowed = listsWin ? now : wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
-            // They win until every switch is as they want it, also after a write without effect: what macOS turns on
-            // next is no more the user's decision than what it turned on before.
-            if now == wanted { listsWin = false }
-            if !applied { stuck = now }
-            try saved.get()
-            guard applied else { throw SwitchProblem.writeFailed }
-            log.notice("Switches changed: \(LogDetail.text(changed), privacy: .public)")
-            updateProblem = nil
-        } catch {
-            let problem = error as? SwitchProblem ?? .writeFailed
-            if problem == .writeFailed { writeFailed = true }
-            log.error("\(problem.localizedDescription, privacy: .public)")
-            updateProblem = problem
-        }
-    }
-
-    /// Once a switch is back on, any later switch-off is a new change, even during Show Everything.
-    private func forgetRestored(_ isAllowed: [String: Bool]) {
-        // An app without a switch has nothing to wait for.
-        waitingToShow = waitingToShow.filter { isAllowed[$0] == false }
-        added = added.filter { isAllowed[$0] != nil }
-        // A record that MenuMan added and removed again leaves no switch to turn on.
-        toTurnOn = toTurnOn.filter { isAllowed[$0] != true && (isAllowed[$0] != nil || !AppleItem.needsRecord($0)) }
-        toTurnOff = toTurnOff.filter { isAllowed[$0] != false && group(of: $0) != .visible }
+        guard applyModules(hiding: listed) else { throw SwitchProblem.writeFailed }
     }
 }
 

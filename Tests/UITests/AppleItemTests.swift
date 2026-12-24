@@ -2,35 +2,53 @@ import XCTest
 
 /// Only the real menu bar shows whether Control Center obeys its setting, and whether a press on its item opens it.
 final class AppleItemTests: XCTestCase {
-    /// Changes Control Center's Sound setting. A normal quit of MenuMan puts it back, and so does its next launch.
+    /// Control Center's setting for Sound on this Mac. Nil if it has none.
+    private nonisolated static func sound() -> NSObject? {
+        let domain = "com.apple.controlcenter" as CFString
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        return CFPreferencesCopyValue("Sound" as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+            as? NSObject
+    }
+
+    private nonisolated static func setSound(_ value: NSObject?) {
+        let domain = "com.apple.controlcenter" as CFString
+        CFPreferencesSetValue("Sound" as CFString, value, domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+    }
+
     @MainActor
     func testAHiddenModuleOpensFromTheBarAndComesBackAtQuit() {
+        nonisolated(unsafe) let original = Self.sound()
+        // Whatever happens to MenuMan, this Mac gets its setting back.
+        addTeardownBlock { Self.setSound(original) }
         let item = XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").statusItems["com.apple.menuextra.sound"]
-        // macOS shows Sound only while it is in use, unless the user chose otherwise.
-        let wasShown = item.exists
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(com.apple.menuextra.sound)", "-alwaysHiddenApps", "()",
-            "-hiddenBarClosing", "<dict><key>pick</key><true/></dict>",
+            // Only a pick that opened something closes the bar.
+            "-hiddenBarClosing",
+            "<dict><key>pick</key><true/><key>clickElsewhere</key><false/><key>timer</key><false/></dict>",
         ]
         app.launch()
         defer { app.terminate() }
         let icon = app.statusItems["DEV MenuMan"]
         XCTAssertTrue(icon.waitForExistence(timeout: 10))
         XCTAssertTrue(item.waitForNonExistence(timeout: 5), "MenuMan hides Sound")
+        XCTAssertEqual(Self.sound() as? Int, 8, "It hides Sound through Control Center's own setting")
 
         icon.click()
-        app.buttons["Sound"].firstMatch.click()
+        let entry = app.buttons["Sound"].firstMatch
+        entry.click()
         XCTAssertTrue(item.waitForExistence(timeout: 5), "The pick shows Sound")
-        // A press that opens nothing ends the pick after 4 seconds.
-        sleep(6)
-        XCTAssertTrue(item.exists, "Sound stays while its panel is open")
+        // Control Center shows its panel to no test, so MenuMan's own reactions to it are the proof that it opened.
+        // A press that opens nothing leaves the bar open, and Sound in the menu bar for 12 seconds.
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 3), "MenuMan hears that the panel opened, and closes the bar")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(item.waitForNonExistence(timeout: 10), "Sound hides again when its panel has closed")
+        XCTAssertTrue(item.waitForNonExistence(timeout: 3), "Sound hides again soon after its panel has closed")
 
         icon.rightClick()
         icon.menuItems["Quit DEV MenuMan"].click()
-        let isBack = wasShown ? item.waitForExistence(timeout: 10) : item.waitForNonExistence(timeout: 10)
-        XCTAssertTrue(isBack, "Quitting leaves Sound as it was")
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        XCTAssertEqual(Self.sound(), original, "Quitting puts the exact setting back")
     }
 }

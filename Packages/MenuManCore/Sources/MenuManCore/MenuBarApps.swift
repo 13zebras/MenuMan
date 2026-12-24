@@ -202,7 +202,7 @@ public final class MenuBarApps {
 
     /// The bundle ID of the app that opens what a press on the item opens.
     private func owner(of app: MenuBarApp) -> String {
-        app.appleItem?.module == nil ? app.id : AppleItem.controlCenter
+        AppleItem.owner(of: app.id)
     }
 
     private func endLostPick(_ app: MenuBarApp) {
@@ -282,7 +282,7 @@ public final class MenuBarApps {
                 url: url,
                 group: group,
                 // Control Center shows its modules.
-                isRunning: runningURLs[appleItem?.module == nil ? bundleID : AppleItem.controlCenter] != nil,
+                isRunning: runningURLs[AppleItem.owner(of: bundleID)] != nil,
                 isNew: isNew(bundleID),
                 isWaitingForSwitch: group != .visible && runningURLs[bundleID] != nil
                     && switches.hasNoSwitch(bundleID),

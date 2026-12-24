@@ -58,6 +58,11 @@ public struct AppleItem: Sendable, Equatable {
         all.first { $0.id == id }
     }
 
+    /// The bundle ID of the app that runs an item, and opens what a press on it opens.
+    static func owner(of id: String) -> String {
+        with(id: id)?.module == nil ? id : controlCenter
+    }
+
     /// Whether MenuMan adds the record that hides this app's item.
     static func needsRecord(_ id: String) -> Bool {
         with(id: id).map { $0.module == nil } ?? false
@@ -67,9 +72,9 @@ public struct AppleItem: Sendable, Equatable {
 /// Control Center's own setting for each of its modules: whether it shows in the menu bar. Tests use a made-up one.
 @MainActor
 public protocol ModuleStore {
-    func value(of module: String) -> Any?
-    /// Nil removes the setting.
-    func set(_ value: Any?, for module: String)
+    func value(of module: String) throws -> Any?
+    /// Nil removes the setting. Throws unless the setting then has that value.
+    func set(_ value: Any?, for module: String) throws
 }
 
 /// Control Center's values for a module that always shows in the menu bar, and for one that never does.
@@ -84,17 +89,19 @@ public final class ControlCenterModules: ModuleStore {
 
     public init() {}
 
-    public func value(of module: String) -> Any? {
+    public func value(of module: String) throws -> Any? {
         // System Settings may have changed it.
-        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) else {
+            throw SwitchProblem.unreadable
+        }
         return CFPreferencesCopyValue(module as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
     }
 
-    public func set(_ value: Any?, for module: String) {
+    public func set(_ value: Any?, for module: String) throws {
         CFPreferencesSetValue(
             module as CFString, value.map { $0 as CFPropertyList }, domain, kCFPreferencesCurrentUser,
             kCFPreferencesCurrentHost,
         )
-        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        guard try self.value(of: module) as? NSObject == value as? NSObject else { throw SwitchProblem.writeFailed }
     }
 }

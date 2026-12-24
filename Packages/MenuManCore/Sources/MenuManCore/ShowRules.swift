@@ -60,8 +60,10 @@ public struct RuleConditions: Sendable {
     }
 
     private func reason(for id: String, rules: ShowRules, now: Date) -> ShowReason? {
-        guard let launch = running[id] else { return nil }
-        if rules.frontmost, frontmost == id { return .frontmost }
+        // Control Center runs its modules.
+        let owner = AppleItem.owner(of: id)
+        guard let launch = running[owner] else { return nil }
+        if rules.frontmost, frontmost == owner { return .frontmost }
         if let seconds = rules.launchSeconds, launch.addingTimeInterval(Double(seconds)) > now { return .launched }
         if let power, power == rules.power { return power == .battery ? .battery : .external }
         if let other = rules.companion, running[other] != nil { return .companion(other) }
@@ -70,7 +72,7 @@ public struct RuleConditions: Sendable {
 
     public func nextExpiry(for rules: [String: ShowRules], now: Date) -> Date? {
         rules.compactMap { id, rule -> Date? in
-            guard let seconds = rule.launchSeconds, let launch = running[id] else { return nil }
+            guard let seconds = rule.launchSeconds, let launch = running[AppleItem.owner(of: id)] else { return nil }
             let expiry = launch.addingTimeInterval(Double(seconds))
             return expiry > now ? expiry : nil
         }.min()

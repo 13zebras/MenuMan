@@ -94,6 +94,35 @@ final class AppleItemsTests {
     }
 
     @Test
+    func `a removal that had no effect is a failed quit, and the next launch still removes the record`() throws {
+        let switches = launch()
+        switches.move(extras, to: .hidden)
+        store.ignoresWrites = true
+        #expect(!switches.restore())
+        #expect(switches.problem == .writeFailed)
+        #expect(try stored[extras] == false)
+        #expect(defaults.stringArray(forKey: "appleRecordsAdded") == [extras])
+        store.ignoresWrites = false
+        #expect(launch().restore())
+        #expect(try text(store.data) == text(fixture()))
+    }
+
+    @Test
+    func `an Apple app with a record that MenuMan can't read gets no second one, and keeps its own`() throws {
+        let records: [[String: Any]] = [
+            ["bundle": ["_0": extras]], ["isAllowed": "maybe"], ["bundle": ["_0": caffeine]], ["isAllowed": true],
+        ]
+        store.data = try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
+        let before = try text(store.data)
+        let switches = launch()
+        switches.move(extras, to: .hidden)
+        #expect(try text(store.data) == before)
+        #expect(defaults.stringArray(forKey: "appleRecordsAdded") ?? [] == [])
+        #expect(switches.restore())
+        #expect(try text(store.data) == before)
+    }
+
+    @Test
     func `picking a hidden Apple app turns its record on for the pick only`() throws {
         let switches = launch()
         switches.move(extras, to: .hidden)
@@ -131,6 +160,64 @@ final class AppleItemsTests {
         #expect(defaults.dictionary(forKey: "appleModuleValues")?.isEmpty == true)
         _ = launch()
         #expect(settings == hidden)
+    }
+
+    @Test
+    func `a module that can't be restored fails the quit, and keeps its old value for the next launch`() {
+        let switches = launch()
+        switches.move(sound, to: .hidden)
+        switches.move(extras, to: .hidden)
+        modules.failsWrites = true
+        #expect(!switches.restore())
+        #expect(switches.problem == .writeFailed)
+        #expect(settings == ["Sound": 8, "WiFi": 2])
+        #expect(defaults.dictionary(forKey: "appleModuleValues")?["com.apple.menuextra.sound"] as? [Int] == [18])
+        modules.failsWrites = false
+        #expect(launch().restore())
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+        #expect(defaults.dictionary(forKey: "appleModuleValues")?.isEmpty == true)
+    }
+
+    @Test
+    func `a module that can't be read or written is a problem, and nothing is recorded for it`() {
+        let switches = launch()
+        modules.failsReads = true
+        switches.move(wifi, to: .hidden)
+        #expect(switches.problem == .writeFailed)
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+        modules.failsReads = false
+        modules.failsWrites = true
+        switches.retry()
+        #expect(switches.problem == .writeFailed)
+        modules.failsWrites = false
+        switches.retry()
+        #expect(switches.problem == nil)
+        #expect(settings == ["Sound": 18, "WiFi": 8])
+        #expect(switches.restore())
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+    }
+
+    @Test
+    func `a rule shows a hidden module while Control Center runs`() {
+        let switches = launch()
+        switches.move(sound, to: .hidden)
+        var rules = ShowRules()
+        rules.power = .external
+        switches.setRules(rules, for: sound)
+        var conditions = RuleConditions()
+        conditions.power = .external
+        conditions.running = ["com.apple.controlcenter": .distantPast]
+        switches.updateRules(conditions)
+        #expect(switches.showReason(for: sound) == .external)
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+        conditions.power = .battery
+        switches.updateRules(conditions)
+        #expect(switches.showReason(for: sound) == nil)
+        #expect(settings == ["Sound": 8, "WiFi": 2])
+        conditions.power = .external
+        conditions.running = [sound: .distantPast]
+        switches.updateRules(conditions)
+        #expect(settings == ["Sound": 8, "WiFi": 2])
     }
 
     @Test

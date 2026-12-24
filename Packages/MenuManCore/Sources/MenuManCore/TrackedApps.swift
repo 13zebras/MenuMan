@@ -36,15 +36,20 @@ struct TrackedApps {
     }
 
     /// Adds a record with the switch on, as macOS makes one for an app. Only for Apple's own apps, which get none.
-    mutating func add(_ bundleID: String) {
-        guard isAllowed[bundleID] == nil else { return }
+    /// - Returns: False if the app has a record already, also one whose switch MenuMan can't read.
+    mutating func add(_ bundleID: String) -> Bool {
+        let indices = stride(from: 0, to: records.count, by: 2)
+        guard !indices.contains(where: { self.bundleID(at: $0) == bundleID }) else { return false }
         let location: [String: Any] = ["bundle": ["_0": bundleID]]
         let record: [String: Any] = ["isAllowed": true, "location": location, "menuItemLocations": [location]]
         records += [location, record]
+        return true
     }
 
+    /// Removes the record that `add` made. One whose switch MenuMan can't read is not its own, and stays.
     mutating func remove(_ bundleID: String) {
         for index in stride(from: 0, to: records.count, by: 2).reversed() where self.bundleID(at: index) == bundleID {
+            guard (records[index + 1] as? [String: Any])?["isAllowed"] is Bool else { continue }
             records.removeSubrange(index ... index + 1)
         }
     }
