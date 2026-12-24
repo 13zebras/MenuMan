@@ -28,6 +28,7 @@ extension AppleItemsTests {
         for (group, value, isOn) in [(MenuBarSwitches.Group.hidden, 8, false), (.visible, 18, true)] {
             modules.failsNextWrite = true
             switches.move(sound, to: group)
+            #expect(settings == ["Sound": value, "WiFi": 2])
             failNextSwitchWrite()
             switches.move(caffeine, to: group)
             try expect(switches, sound: value, caffeine: isOn)
