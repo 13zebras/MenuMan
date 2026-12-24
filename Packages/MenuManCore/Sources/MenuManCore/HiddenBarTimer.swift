@@ -6,7 +6,7 @@ public final class HiddenBarTimer {
     private var running: Duration?
     private let delay: () -> Duration?
     private let onEnd: () -> Void
-    var sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
     /// - Parameter delay: How long the bar may stay open now, or nil while the time must not run.
     public init(delay: @escaping () -> Duration?, onEnd: @escaping () -> Void) {

@@ -36,7 +36,8 @@ public final class Permissions {
     /// Checks each second, so that the setup window shows a permission as soon as it is given. Ends once nothing is
     /// missing: other checks then notice one that is taken away.
     public func checkUntilGranted(
-        while isNeeded: () -> Bool, sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        while isNeeded: () -> Bool,
+        sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     ) async {
         repeat {
             check()

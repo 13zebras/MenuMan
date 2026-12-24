@@ -198,7 +198,7 @@ extension MenuBarAppsTests {
         let start = Date.now
         var state = RuleConditions()
         state.running[timer] = start
-        apps.sleepForPick = { delay in
+        apps.sleepForPick = { [state] delay in
             guard delay == .milliseconds(700) else { return try await Task.sleep(for: delay) }
             // The other app launches before the press. Its icon would move the target.
             switches.updateRules(state, now: start)

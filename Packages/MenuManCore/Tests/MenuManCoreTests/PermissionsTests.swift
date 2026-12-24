@@ -191,6 +191,17 @@ final class PermissionsTests {
         #expect(sleeps == 2)
     }
 
+    @Test
+    func `the setup window's checks stay on the main actor after a real sleep`() async {
+        var checks = 0
+        await permissions.checkUntilGranted {
+            checks += 1
+            return checks < 2
+        }
+        #expect(checks == 2)
+        #expect(permissions.missing == [.accessibility, .controlCenterFolder])
+    }
+
     private func give(_ permission: Permission) {
         switch permission {
         case .accessibility: source.hasAccessibility = true
