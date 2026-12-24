@@ -71,6 +71,13 @@ final class AppleItemTests: XCTestCase {
         hiding ids: String...,
         closing: String = "<key>pick</key><true/><key>clickElsewhere</key><false/>",
     ) -> XCUIApplication {
+        // Runs before the blocks that put the settings back, which were added earlier.
+        addTeardownBlock { @MainActor in try self.clearNotes() }
+        return launch(hiding: ids, closing: closing)
+    }
+
+    @MainActor
+    private func launch(hiding ids: [String], closing: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES",
@@ -80,6 +87,22 @@ final class AppleItemTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
         return app
+    }
+
+    /// A MenuMan that crashed still has notes of what to put back. At its next launch, it would write the test's values
+    /// over this Mac's own.
+    @MainActor
+    private func clearNotes() throws {
+        guard try hasNotes() else { return }
+        quit(launch(hiding: [], closing: ""))
+        XCTAssertFalse(try hasNotes(), "MenuMan has put everything back")
+    }
+
+    private func hasNotes() throws -> Bool {
+        let menuMan = "com.13zebras.MenuMan.dev"
+        let modules = try Setting(domain: menuMan, key: "appleModuleValues", isByHost: false).value() as? NSDictionary
+        let records = try Setting(domain: menuMan, key: "appleRecordsAdded", isByHost: false).value() as? NSArray
+        return (modules?.count ?? 0) + (records?.count ?? 0) > 0
     }
 
     @MainActor
