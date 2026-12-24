@@ -73,6 +73,8 @@ extension MenuBarSwitches {
     @discardableResult
     func applyWithRetry(afterFailedWrite failed: Bool = false) -> Bool {
         applyLists()
+        // One failure that passes must not leave a module's icon in the menu bar.
+        if modulesFailed { applyModules() }
         guard failed || writeFailed else { return true }
         // Another writer can overwrite a whole batch of switches.
         if writeFailed { applyLists() }

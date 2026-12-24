@@ -3,7 +3,7 @@ import Foundation
 public extension MenuBarSwitches {
     func setRules(_ rules: ShowRules, for id: String) {
         guard hidden.contains(id) else { return }
-        showRules[id] = rules == ShowRules() ? nil : rules
+        showRules[id] = rules.supported(for: id)
         updateRules(conditions)
     }
 
@@ -41,6 +41,12 @@ public extension MenuBarSwitches {
 }
 
 extension MenuBarSwitches {
+    /// The rules of the Hidden apps, each without what can't apply to its app. For rules from a file, or saved by
+    /// an older version.
+    static func supported(_ rules: [String: ShowRules], hidden: [String]) -> [String: ShowRules] {
+        hidden.reduce(into: [:]) { $0[$1] = rules[$1]?.supported(for: $1) }
+    }
+
     /// The press is over once the picked app's menu is open, however long it stays open.
     func pickOpened() {
         guard picked != nil, pressIsPending else { return }

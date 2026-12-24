@@ -149,6 +149,8 @@ final class FakeModules: ModuleStore {
     var values: [String: Any]
     var failsReads = false
     var failsWrites = false
+    /// Only the next write fails.
+    var failsNextWrite = false
 
     init(_ values: [String: Any] = [:]) {
         self.values = values
@@ -160,7 +162,9 @@ final class FakeModules: ModuleStore {
     }
 
     func set(_ value: Any?, for module: String) throws {
-        if failsWrites { throw SwitchProblem.writeFailed }
+        let fails = failsWrites || failsNextWrite
+        failsNextWrite = false
+        if fails { throw SwitchProblem.writeFailed }
         values[module] = value
     }
 }

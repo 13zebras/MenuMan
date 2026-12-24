@@ -13,6 +13,14 @@ public struct ShowRules: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// These rules without what can't apply to the app. Nil if none is left.
+    func supported(for id: String) -> ShowRules? {
+        var rules = self
+        // Control Center is never in front for one of its modules.
+        if AppleItem.isModule(id) { rules.frontmost = false }
+        return rules == ShowRules() ? nil : rules
+    }
+
     public static func isValidCompanionID(_ id: String) -> Bool {
         !id.isEmpty && !id.contains(where: \.isWhitespace)
     }

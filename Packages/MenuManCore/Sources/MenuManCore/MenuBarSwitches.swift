@@ -125,8 +125,10 @@ public final class MenuBarSwitches {
         toTurnOff = Set(defaults.stringArray(forKey: Keys.toTurnOff) ?? [])
         waitingToShow = Set(defaults.stringArray(forKey: Keys.waitingToShow) ?? [])
         let data = defaults.data(forKey: Keys.rules) ?? Data()
-        showRules = (try? JSONDecoder().decode([String: ShowRules].self, from: data))?
-            .filter { ids.contains($0.key) } ?? [:]
+        showRules = Self.supported(
+            (try? JSONDecoder().decode([String: ShowRules].self, from: data)) ?? [:],
+            hidden: ids,
+        )
         sorted = defaults.stringArray(forKey: Keys.sorted).map(Set.init)
     }
 
@@ -296,7 +298,7 @@ public extension MenuBarSwitches {
         waitingToShow.subtract(listed)
         hidden = newHidden
         alwaysHidden = newAlwaysHidden
-        showRules = rules.filter { hidden.contains($0.key) }
+        showRules = Self.supported(rules, hidden: hidden)
         clearPick()
         showOrWait(removed)
     }
