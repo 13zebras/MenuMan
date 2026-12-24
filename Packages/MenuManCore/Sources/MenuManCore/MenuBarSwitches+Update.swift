@@ -108,8 +108,11 @@ extension MenuBarSwitches {
         // An app without a switch has nothing to wait for.
         waitingToShow = waitingToShow.filter { isAllowed[$0] == false }
         added = added.filter { isAllowed[$0] != nil }
-        // A record that MenuMan added and removed again leaves no switch to turn on.
-        toTurnOn = toTurnOn.filter { isAllowed[$0] != true && (isAllowed[$0] != nil || !AppleItem.needsRecord($0)) }
+        // A record that MenuMan added and removed again leaves no switch to turn on. A lost one that it found may
+        // come back.
+        toTurnOn = toTurnOn.filter {
+            isAllowed[$0] != true && (isAllowed[$0] != nil || !AppleItem.needsRecord($0) || found.contains($0))
+        }
         toTurnOff = toTurnOff.filter { isAllowed[$0] != false && group(of: $0) != .visible }
     }
 }

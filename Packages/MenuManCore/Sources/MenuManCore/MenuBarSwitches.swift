@@ -92,6 +92,15 @@ public final class MenuBarSwitches {
         didSet { defaults.set(added.sorted(), forKey: Keys.added) }
     }
 
+    /// The listed Apple apps that had a record before MenuMan added one. If that record is lost, MenuMan adds one in
+    /// its place, but never removes it: the first one may be back by then.
+    @ObservationIgnored var found: Set<String> {
+        didSet {
+            guard found != oldValue else { return }
+            defaults.set(found.sorted(), forKey: Keys.found)
+        }
+    }
+
     /// A module's old Control Center setting, by item ID: empty if it had none. Restored even after a crash.
     @ObservationIgnored var moduleValues: [String: [Any]] {
         didSet { defaults.set(moduleValues, forKey: Keys.moduleValues) }
@@ -114,6 +123,7 @@ public final class MenuBarSwitches {
         self.modules = modules
         self.defaults = defaults
         added = Set(defaults.stringArray(forKey: Keys.added) ?? [])
+        found = Set(defaults.stringArray(forKey: Keys.found) ?? [])
         moduleValues = defaults.dictionary(forKey: Keys.moduleValues) as? [String: [Any]] ?? [:]
         self.ownBundleID = ownBundleID
         // A saved list can hold what Settings and an import refuse.

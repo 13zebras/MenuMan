@@ -39,6 +39,15 @@ func fixture(caffeine caffeineOn: Bool = true, timer timerOn: Bool = true) -> Da
     return Data(xml.utf8)
 }
 
+func binary(_ plist: Any) throws -> Data {
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+}
+
+/// The record of the program without a bundle in `fixture()`: its key, then its value.
+func adHocRecord() throws -> [Any] {
+    try Array((PropertyListSerialization.propertyList(from: fixture(), format: nil) as? [Any] ?? []).prefix(2))
+}
+
 /// As text, since `==` takes 1 and true for the same value.
 func text(_ plist: Data) throws -> String? {
     let value = try PropertyListSerialization.propertyList(from: plist, format: nil)

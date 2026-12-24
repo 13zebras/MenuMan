@@ -89,6 +89,59 @@ final class AppleItemsTests {
         #expect(try stored == [extras: true, caffeine: true])
     }
 
+    /// macOS's settings with a record for the old menu extras, which has fields that MenuMan doesn't write.
+    private func ownRecord(isOn: Bool) throws -> Data {
+        let key = ["bundle": ["_0": extras]]
+        let value: [String: Any] = ["isAllowed": isOn, "location": key, "menuItemLocations": [key, key], "future": 7]
+        return try binary([key, value, ["bundle": ["_0": caffeine]], ["isAllowed": true]])
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func `a record that macOS had is as before after a quit, also if it was lost, replaced, and back`(
+        isOn: Bool, relaunch: Bool,
+    ) throws {
+        store.data = try ownRecord(isOn: isOn)
+        let before = try text(store.data)
+        let switches = launch()
+        switches.move(extras, to: .hidden)
+        let hidden = store.data
+        try store.changeOutside(tracked([caffeine]))
+        #expect(try stored == [caffeine: true, extras: false])
+        #expect(defaults.stringArray(forKey: "appleRecordsAdded") ?? [] == [])
+        store.changeOutside(hidden)
+        #expect((relaunch ? launch() : switches).restore())
+        #expect(try text(store.data) == before)
+    }
+
+    @Test
+    func `a lost record that couldn't be replaced at once is still turned on at quit`() throws {
+        store.data = try ownRecord(isOn: true)
+        let switches = launch()
+        switches.move(extras, to: .hidden)
+        store.ignoresWrites = true
+        try store.changeOutside(tracked([caffeine]))
+        store.ignoresWrites = false
+        switches.retry()
+        #expect(try stored[extras] == false)
+        #expect(switches.restore())
+        #expect(try stored[extras] == true)
+        #expect(defaults.stringArray(forKey: "appsToTurnOn") == [])
+    }
+
+    @Test
+    func `a quit can leave only a program without a bundle, and the next launch reads that`() throws {
+        store.data = try tracked([])
+        let switches = launch()
+        switches.move(extras, to: .hidden)
+        let records = try #require(try PropertyListSerialization.propertyList(from: store.data, format: nil) as? [Any])
+        try store.changeOutside(binary(records + adHocRecord()))
+        #expect(switches.restore())
+        #expect(switches.problem == nil)
+        #expect(try text(store.data) == text(binary(adHocRecord())))
+        #expect(launch().problem == nil)
+        #expect(try stored == [extras: false])
+    }
+
     @Test
     func `a removal that had no effect is a failed quit, and the next launch still removes the record`() throws {
         let switches = launch()

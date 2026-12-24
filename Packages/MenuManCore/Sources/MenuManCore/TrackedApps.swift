@@ -11,8 +11,12 @@ struct TrackedApps {
               records.count.isMultiple(of: 2)
         else { throw SwitchProblem.unreadable }
         self.records = records
-        // macOS may have changed the layout if nothing in it makes sense.
-        guard records.isEmpty || !isAllowed.isEmpty else { throw SwitchProblem.unreadable }
+        // macOS may have changed the layout if nothing in it makes sense. A program without a bundle has a record
+        // too, and they can be the only ones.
+        let known = stride(from: 0, to: records.count, by: 2).contains {
+            isAllowed(at: $0) != nil && (bundleID(at: $0) != nil || isAdHoc(at: $0))
+        }
+        guard records.isEmpty || known else { throw SwitchProblem.unreadable }
     }
 
     /// Whether each app's switch is on, by bundle ID.
@@ -62,6 +66,10 @@ struct TrackedApps {
         guard let value = (records[index + 1] as? [String: Any])?["isAllowed"] as? NSNumber,
               CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
         return value.boolValue
+    }
+
+    private func isAdHoc(at index: Int) -> Bool {
+        ((records[index] as? [String: Any])?["adhocBinary"] as? [String: Any])?["_0"] is [String: Any]
     }
 
     private func bundleID(at index: Int) -> String? {

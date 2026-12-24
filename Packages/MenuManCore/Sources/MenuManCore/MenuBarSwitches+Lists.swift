@@ -11,6 +11,7 @@ extension MenuBarSwitches {
         static let toTurnOff = "appsToTurnOff"
         static let waitingToShow = "appsWaitingToShow"
         static let added = "appleRecordsAdded"
+        static let found = "appleRecordsFound"
         static let moduleValues = "appleModuleValues"
     }
 }

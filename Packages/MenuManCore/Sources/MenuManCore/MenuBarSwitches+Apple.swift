@@ -12,8 +12,16 @@ extension MenuBarSwitches {
     /// it when the app leaves the lists.
     func updateRecords(in apps: inout TrackedApps, hiding listed: Set<String>) {
         for id in added.subtracting(listed) { apps.remove(id) }
+        found.formIntersection(listed)
         for id in listed where AppleItem.needsRecord(id) {
-            if apps.add(id) { added.insert(id) }
+            if !apps.add(id) {
+                if !added.contains(id) { found.insert(id) }
+            } else if found.contains(id) {
+                // In place of a record that is lost, with the switch as MenuMan left that one.
+                apps.setAllowed(temporarilyShown(id), for: id)
+            } else {
+                added.insert(id)
+            }
         }
     }
 
