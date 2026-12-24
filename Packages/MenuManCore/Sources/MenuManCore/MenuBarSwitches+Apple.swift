@@ -17,6 +17,12 @@ extension MenuBarSwitches {
         }
     }
 
+    /// Applies the lists to the modules, apart from the switches: a store that fails must not leave an icon of the
+    /// other one in the menu bar after its pick.
+    func applyModules() {
+        modulesFailed = !applyModules(hiding: Set(hidden + alwaysHidden).filter(canHide))
+    }
+
     /// Hides the listed modules, and gives every other one the setting it had before MenuMan changed it.
     /// - Returns: False if a setting couldn't be read or written. Its old value is then kept for the next attempt.
     func applyModules(hiding listed: Set<String>) -> Bool {

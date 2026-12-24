@@ -108,9 +108,32 @@ final class AppleItemsTests {
     }
 
     @Test
-    func `an Apple app with a record that MenuMan can't read gets no second one, and keeps its own`() throws {
+    func `a removal that had no effect is not tried again at every report`() throws {
+        let switches = launch()
+        switches.move(extras, to: .hidden)
+        store.ignoresWrites = true
+        switches.move(extras, to: .visible)
+        #expect(switches.problem == .writeFailed)
+        #expect(switches.isAllowed[extras] == false)
+        let writes = store.writes
+        for _ in 1 ... 3 {
+            store.reportChange()
+        }
+        #expect(store.writes == writes)
+        store.ignoresWrites = false
+        switches.retry()
+        #expect(switches.problem == nil)
+        #expect(try text(store.data) == text(fixture()))
+    }
+
+    /// A number is no switch either: hiding and quitting would turn it into a Boolean.
+    @Test(arguments: ["maybe", "0", "1"])
+    func `an Apple app with a record that MenuMan can't read gets no second one, and keeps its own`(
+        odd: String,
+    ) throws {
         let records: [[String: Any]] = [
-            ["bundle": ["_0": extras]], ["isAllowed": "maybe"], ["bundle": ["_0": caffeine]], ["isAllowed": true],
+            ["bundle": ["_0": extras]], ["isAllowed": (Int(odd) as Any?) ?? odd], ["bundle": ["_0": caffeine]],
+            ["isAllowed": true],
         ]
         store.data = try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
         let before = try text(store.data)
@@ -134,7 +157,10 @@ final class AppleItemsTests {
         #expect(switches.restore())
         #expect(try text(store.data) == text(fixture()))
     }
+}
 
+/// Control Center's modules.
+extension AppleItemsTests {
     @Test
     func `hiding a module writes Control Center's setting, and showing it puts the old value back`() {
         let switches = launch()
@@ -163,7 +189,7 @@ final class AppleItemsTests {
     }
 
     @Test
-    func `a module that can't be restored fails the quit, and keeps its old value for the next launch`() {
+    func `a module that can't be restored fails the quit, and keeps its old value for the next launch`() throws {
         let switches = launch()
         switches.move(sound, to: .hidden)
         switches.move(extras, to: .hidden)
@@ -171,6 +197,8 @@ final class AppleItemsTests {
         #expect(!switches.restore())
         #expect(switches.problem == .writeFailed)
         #expect(settings == ["Sound": 8, "WiFi": 2])
+        // The switches are restored all the same.
+        #expect(try text(store.data) == text(fixture()))
         #expect(defaults.dictionary(forKey: "appleModuleValues")?["com.apple.menuextra.sound"] as? [Int] == [18])
         modules.failsWrites = false
         #expect(launch().restore())
@@ -198,6 +226,43 @@ final class AppleItemsTests {
     }
 
     @Test
+    func `a module that can't be read doesn't keep a picked app in the menu bar`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(sound, to: .hidden)
+        #expect(switches.showForPick(caffeine))
+        #expect(try stored[caffeine] == true)
+        modules.failsReads = true
+        switches.endPick()
+        #expect(try stored[caffeine] == false)
+        #expect(switches.problem == .writeFailed)
+        modules.failsReads = false
+        switches.retry()
+        #expect(switches.problem == nil)
+    }
+
+    @Test
+    func `switches that can't be read don't keep a picked module in the menu bar, nor its setting at quit`() throws {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        switches.move(sound, to: .hidden)
+        #expect(switches.showForPick(sound))
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+        store.problem = .noAccess
+        switches.endPick()
+        #expect(settings == ["Sound": 8, "WiFi": 2])
+        #expect(switches.problem == .noAccess)
+        #expect(!switches.restore())
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+        // What the switches still need is kept for the next launch.
+        #expect(defaults.stringArray(forKey: "appsToTurnOn") == [caffeine])
+        store.problem = nil
+        #expect(launch().restore())
+        #expect(try text(store.data) == text(fixture()))
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+    }
+
+    @Test
     func `a rule shows a hidden module while Control Center runs`() {
         let switches = launch()
         switches.move(sound, to: .hidden)
@@ -217,6 +282,15 @@ final class AppleItemsTests {
         conditions.power = .external
         conditions.running = [sound: .distantPast]
         switches.updateRules(conditions)
+        #expect(settings == ["Sound": 8, "WiFi": 2])
+        // Control Center in front says nothing about one module.
+        rules.frontmost = true
+        switches.setRules(rules, for: sound)
+        conditions.power = .battery
+        conditions.running = ["com.apple.controlcenter": .distantPast]
+        conditions.frontmost = "com.apple.controlcenter"
+        switches.updateRules(conditions)
+        #expect(switches.showReason(for: sound) == nil)
         #expect(settings == ["Sound": 8, "WiFi": 2])
     }
 

@@ -60,10 +60,9 @@ public struct RuleConditions: Sendable {
     }
 
     private func reason(for id: String, rules: ShowRules, now: Date) -> ShowReason? {
-        // Control Center runs its modules.
-        let owner = AppleItem.owner(of: id)
-        guard let launch = running[owner] else { return nil }
-        if rules.frontmost, frontmost == owner { return .frontmost }
+        // Control Center runs its modules. It is never in front for one of them.
+        guard let launch = running[AppleItem.owner(of: id)] else { return nil }
+        if rules.frontmost, frontmost == id { return .frontmost }
         if let seconds = rules.launchSeconds, launch.addingTimeInterval(Double(seconds)) > now { return .launched }
         if let power, power == rules.power { return power == .battery ? .battery : .external }
         if let other = rules.companion, running[other] != nil { return .companion(other) }

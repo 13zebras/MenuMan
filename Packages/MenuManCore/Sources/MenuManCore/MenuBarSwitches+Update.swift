@@ -80,7 +80,9 @@ extension MenuBarSwitches {
             forgetRestored(now)
             // Another app that differs from `wanted` was changed by something else. `switchesChanged` handles it, as
             // the user's decision. While the lists win, it is none.
-            isAllowed = listsWin ? now : wanted.merging(now.filter { changed[$0.key] != nil }) { $1 }
+            // A record whose removal had no effect is still there: without it, every report would write again.
+            let written = now.filter { changed[$0.key] != nil || removed.contains($0.key) }
+            isAllowed = listsWin ? now : wanted.merging(written) { $1 }
             // They win until every switch is as they want it, also after a write without effect: what macOS turns on
             // next is no more the user's decision than what it turned on before.
             if now == wanted { listsWin = false }

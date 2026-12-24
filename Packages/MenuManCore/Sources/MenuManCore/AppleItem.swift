@@ -63,6 +63,11 @@ public struct AppleItem: Sendable, Equatable {
         with(id: id)?.module == nil ? id : controlCenter
     }
 
+    /// Whether this is a Control Center module, which is never the app in front.
+    public static func isModule(_ id: String) -> Bool {
+        with(id: id)?.module != nil
+    }
+
     /// Whether MenuMan adds the record that hides this app's item.
     static func needsRecord(_ id: String) -> Bool {
         with(id: id).map { $0.module == nil } ?? false

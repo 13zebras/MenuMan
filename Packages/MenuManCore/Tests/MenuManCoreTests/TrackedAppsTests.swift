@@ -44,13 +44,18 @@ struct TrackedAppsTests {
         #expect(try text(apps.data()) == text(fixture()))
     }
 
-    @Test
-    func `leaves a record whose switch it can't read, and adds no second one for its app`() throws {
-        let records = [["bundle": ["_0": "com.apple.systemuiserver"]], ["isAllowed": "maybe"]]
+    /// A number is no switch either: a write would turn it into a Boolean.
+    @Test(arguments: ["maybe", "0", "1"])
+    func `leaves a record whose switch is no Boolean, and adds no second one for its app`(odd: String) throws {
+        let value = (Int(odd) as Any?) ?? odd
+        let records: [Any] = [["bundle": ["_0": "com.apple.systemuiserver"]], ["isAllowed": value]]
         let data = try binary(records + [["bundle": ["_0": caffeine]], ["isAllowed": true]])
         var apps = try TrackedApps(data: data)
+        #expect(apps.isAllowed == [caffeine: true])
         let added = apps.add("com.apple.systemuiserver")
         #expect(!added)
+        apps.setAllowed(false, for: "com.apple.systemuiserver")
+        apps.setAllowed(true, for: "com.apple.systemuiserver")
         apps.remove("com.apple.systemuiserver")
         #expect(try text(apps.data()) == text(data))
         apps.remove(caffeine)

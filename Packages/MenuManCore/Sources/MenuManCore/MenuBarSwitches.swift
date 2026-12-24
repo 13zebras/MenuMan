@@ -32,8 +32,10 @@ public final class MenuBarSwitches {
     }
 
     /// A background refresh can fix the switches without retrying a toggle that rolled back.
-    public var problem: SwitchProblem? { updateProblem ?? (failedToggle ? .writeFailed : nil) }
+    public var problem: SwitchProblem? { updateProblem ?? (failedToggle || modulesFailed ? .writeFailed : nil) }
     var updateProblem: SwitchProblem?
+    /// Whether Control Center's setting for a module couldn't be read or written at the last attempt.
+    var modulesFailed = false
     /// Whether the last update failed at a write. Without access, `updateProblem` doesn't say so.
     var writeFailed = false
     var failedToggle = false
@@ -196,6 +198,7 @@ extension MenuBarSwitches {
     public func applyLists() {
         store.watch { [weak self] in self?.switchesChanged() }
         update { apps in try applyVisibility(in: &apps) }
+        applyModules()
         // Something else may have changed a switch during the update.
         if updateProblem == nil { switchesChanged() }
     }
@@ -220,12 +223,9 @@ extension MenuBarSwitches {
             }
             restored = updateProblem == nil
         }
-        // After the switches, whose update would clear this problem.
-        if !applyModules(hiding: []) {
-            updateProblem = .writeFailed
-            restored = false
-        }
-        return restored
+        // Also after switches that couldn't be restored: each store gets back what it can.
+        modulesFailed = !applyModules(hiding: [])
+        return restored && !modulesFailed
     }
 
     func switchesChanged() {
@@ -237,6 +237,7 @@ extension MenuBarSwitches {
             if !listsWin { takeOutsideChanges(from: apps.isAllowed) }
             try applyVisibility(in: &apps)
         }
+        applyModules()
     }
 
     func takeOutsideChanges(from current: [String: Bool]) {
@@ -279,7 +280,6 @@ extension MenuBarSwitches {
             (toTurnOn, toTurnOff, added) = recorded
             throw SwitchProblem.writeFailed
         }
-        guard applyModules(hiding: listed) else { throw SwitchProblem.writeFailed }
     }
 }
 

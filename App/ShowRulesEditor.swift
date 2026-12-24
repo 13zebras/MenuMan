@@ -49,9 +49,11 @@ struct ShowRulesEditor: View {
                 )
             }
             Divider()
-            Toggle("Show while this app is in front.", isOn: Binding(
-                get: { rules.frontmost }, set: { rules.frontmost = $0 },
-            ))
+            if !AppleItem.isModule(app.id) {
+                Toggle("Show while this app is in front.", isOn: Binding(
+                    get: { rules.frontmost }, set: { rules.frontmost = $0 },
+                ))
+            }
             HStack {
                 let seconds = rules.launchSeconds ?? 10
                 Toggle("Show for \(seconds) \(seconds == 1 ? "second" : "seconds") after launch.", isOn: Binding(
