@@ -40,12 +40,12 @@ extension MenuBarSwitches {
     func showForPick(_ id: String) -> Bool {
         endPick()
         switchesChanged()
-        guard group(of: id) == .hidden, isAllowed[id] != nil, updateProblem == nil else { return false }
+        guard group(of: id) == .hidden, isOn(id) != nil, updateProblem == nil else { return false }
         failedToggle = false
         picked = id
         pressIsPending = true
         applyLists()
-        guard updateProblem == nil, isAllowed[id] == true, picked == id else {
+        guard updateProblem == nil, isOn(id) == true, picked == id else {
             endPick()
             return false
         }
@@ -59,6 +59,10 @@ extension MenuBarSwitches {
         applyWithRetry()
     }
 
+    func temporarilyShown(_ id: String) -> Bool {
+        isShowingEverything || id == picked || (matches[id] != nil && !dismissed.contains(id) && hidden.contains(id))
+    }
+
     func clearPick() {
         picked = nil
         matches = conditions.matches(showRules, keeping: matches, now: .now)
@@ -69,6 +73,8 @@ extension MenuBarSwitches {
     @discardableResult
     func applyWithRetry(afterFailedWrite failed: Bool = false) -> Bool {
         applyLists()
+        // One failure that passes must not leave a module's icon in the menu bar.
+        if modulesFailed { applyModules() }
         guard failed || writeFailed else { return true }
         // Another writer can overwrite a whole batch of switches.
         if writeFailed { applyLists() }

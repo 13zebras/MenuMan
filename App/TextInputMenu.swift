@@ -1,7 +1,7 @@
 import AppKit
 import MenuManCore
 
-/// What the hidden bar's Text Input entry opens: the jobs of Apple's Text Input menu, whose icon can't be hidden.
+/// What the hidden bar's Text Input entry opens: the jobs of Apple's Text Input menu, without its icon.
 enum TextInputMenu {
     private final class Choice: NSObject {
         private let run: () -> Void

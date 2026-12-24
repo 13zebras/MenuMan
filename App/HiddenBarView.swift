@@ -3,7 +3,7 @@ import SwiftUI
 
 enum HiddenBarEntry: Identifiable, Equatable {
     case app(MenuBarApp)
-    /// Opens `TextInputMenu`. Every bar ends with it.
+    /// Opens `TextInputMenu`. Every bar ends with it, unless Apple's Text Input item is in the bar.
     case textInput
 
     /// No bundle ID has a space.

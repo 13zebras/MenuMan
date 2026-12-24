@@ -13,6 +13,14 @@ public struct ShowRules: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// These rules without what can't apply to the app. Nil if none is left.
+    func supported(for id: String) -> ShowRules? {
+        var rules = self
+        // Control Center is never in front for one of its modules.
+        if AppleItem.isModule(id) { rules.frontmost = false }
+        return rules == ShowRules() ? nil : rules
+    }
+
     public static func isValidCompanionID(_ id: String) -> Bool {
         !id.isEmpty && !id.contains(where: \.isWhitespace)
     }
@@ -60,7 +68,8 @@ public struct RuleConditions: Sendable {
     }
 
     private func reason(for id: String, rules: ShowRules, now: Date) -> ShowReason? {
-        guard let launch = running[id] else { return nil }
+        // Control Center runs its modules. It is never in front for one of them.
+        guard let launch = running[AppleItem.owner(of: id)] else { return nil }
         if rules.frontmost, frontmost == id { return .frontmost }
         if let seconds = rules.launchSeconds, launch.addingTimeInterval(Double(seconds)) > now { return .launched }
         if let power, power == rules.power { return power == .battery ? .battery : .external }
@@ -70,7 +79,7 @@ public struct RuleConditions: Sendable {
 
     public func nextExpiry(for rules: [String: ShowRules], now: Date) -> Date? {
         rules.compactMap { id, rule -> Date? in
-            guard let seconds = rule.launchSeconds, let launch = running[id] else { return nil }
+            guard let seconds = rule.launchSeconds, let launch = running[AppleItem.owner(of: id)] else { return nil }
             let expiry = launch.addingTimeInterval(Double(seconds))
             return expiry > now ? expiry : nil
         }.min()

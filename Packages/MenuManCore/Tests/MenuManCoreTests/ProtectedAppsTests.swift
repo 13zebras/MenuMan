@@ -2,13 +2,16 @@ import Foundation
 @testable import MenuManCore
 import Testing
 
-/// Control Center shows the recording and microphone indicators. An import refuses these apps too: see
-/// `SettingsFileTests`.
+/// Control Center shows the recording and microphone indicators. Of its items, only those in `AppleItem.all` can
+/// be hidden. An import refuses these apps too: see `SettingsFileTests`.
 @MainActor
 final class ProtectedAppsTests {
     private let own = "com.13zebras.MenuMan.dev"
     private var protected: [String] {
-        ["com.apple.controlcenter", "com.apple.ControlCenter.helper", "com.apple.systemuiserver", own]
+        [
+            "com.apple.controlcenter", "com.apple.ControlCenter.helper", "com.apple.menuextra.clock",
+            "com.apple.menuextra.controlcenter", "com.apple.menuextra.WiFi", own,
+        ]
     }
 
     private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")

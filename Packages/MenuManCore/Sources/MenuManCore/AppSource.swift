@@ -38,7 +38,11 @@ public protocol AppSource {
     /// The bundle IDs of the apps whose menu bar icons Accessibility can read.
     func withIcons(_ apps: [RunningApp]) async -> Set<String>
     /// Watches the item until cancellation, or finishes if the attempt fails.
-    func openIcon(in processes: [pid_t]) -> AsyncStream<IconEvent>
+    /// - Parameter module: The identifier of a Control Center module's item, which Control Center's processes open.
+    ///   Nil for the first icon of the processes themselves.
+    func openIcon(in processes: [pid_t], module: String?) -> AsyncStream<IconEvent>
+    /// Apple's own items that can be hidden.
+    var appleItems: [AppleItem] { get }
     /// Where the app is, or nil if it isn't on this Mac.
     func url(of bundleID: String) -> URL?
 }
@@ -92,13 +96,16 @@ public final class WorkspaceApps: AppSource {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
     }
 
-    public func openIcon(in processes: [pid_t]) -> AsyncStream<IconEvent> {
+    public var appleItems: [AppleItem] { AppleItem.all }
+
+    public func openIcon(in processes: [pid_t], module: String?) -> AsyncStream<IconEvent> {
         AsyncStream { events in
             // AX needs a run loop, and even a successful press can block until the menu closes.
             Thread.detachNewThread {
                 defer { events.finish() }
                 for pid in processes {
-                    guard let icon = Self.firstIcon(in: pid), Self.isOnScreen(icon) else { continue }
+                    let icon = if let module { Self.moduleIcon(module) } else { Self.firstIcon(in: pid) }
+                    guard let icon, Self.isOnScreen(icon) else { continue }
                     IconObserver(pid: pid, events: events).watch(pressing: icon)
                     return
                 }
@@ -121,6 +128,18 @@ public final class WorkspaceApps: AppSource {
               CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
         // swiftlint:disable:next force_cast
         return (value(of: kAXChildrenAttribute, in: bar as! AXUIElement) as? [AXUIElement])?.first
+    }
+
+    /// MenuBarAgent shows the items of Control Center's modules, each in a view of its own.
+    private nonisolated static func moduleIcon(_ identifier: String) -> AXUIElement? {
+        let agents = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent")
+        guard let agent = agents.first,
+              let bar = value(of: kAXExtrasMenuBarAttribute, in: AXUIElementCreateApplication(agent.processIdentifier)),
+              CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
+        // swiftlint:disable:next force_cast
+        let views = value(of: kAXChildrenAttribute, in: bar as! AXUIElement) as? [AXUIElement] ?? []
+        return views.lazy.flatMap { value(of: kAXChildrenAttribute, in: $0) as? [AXUIElement] ?? [] }
+            .first { value(of: kAXIdentifierAttribute, in: $0) as? String == identifier }
     }
 
     /// A hidden icon keeps its old AX position. Only a system-wide hit test tells us it's really there.

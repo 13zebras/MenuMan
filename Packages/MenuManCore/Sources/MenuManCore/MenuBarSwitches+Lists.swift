@@ -10,6 +10,9 @@ extension MenuBarSwitches {
         static let sorted = "sortedApps"
         static let toTurnOff = "appsToTurnOff"
         static let waitingToShow = "appsWaitingToShow"
+        static let added = "appleRecordsAdded"
+        static let found = "appleRecordsFound"
+        static let moduleValues = "appleModuleValues"
     }
 }
 
@@ -36,11 +39,12 @@ public extension MenuBarSwitches {
     }
 
     /// Whether an app may be in Hidden or Always Hidden. Control Center also shows the recording and microphone
-    /// indicators, and MenuMan's own icon opens the hidden bar.
+    /// indicators, and MenuMan's own icon opens the hidden bar. Of Control Center's items, only those in
+    /// `AppleItem.all` can be hidden, each through its own setting.
     nonisolated static func canHide(_ bundleID: String, ownBundleID: String?) -> Bool {
         let id = bundleID.lowercased()
-        return !id.isEmpty && id != ownBundleID?.lowercased() && !id.hasPrefix("com.apple.controlcenter")
-            && id != "com.apple.systemuiserver"
+        guard !id.isEmpty, id != ownBundleID?.lowercased(), !id.hasPrefix(AppleItem.controlCenter) else { return false }
+        return !id.hasPrefix("com.apple.menuextra.") || AppleItem.with(id: bundleID) != nil
     }
 
     internal func canHide(_ bundleID: String) -> Bool {

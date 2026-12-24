@@ -79,6 +79,11 @@ targets:
       - target: MenuMan
       # Built with the tests, which launch it from the products folder.
       - target: SlowPress
+    # Xcode sandboxes the test runner otherwise, and a sandboxed runner can't read or restore Control Center's settings.
+    entitlements:
+      path: Tests/MenuManUITests.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.13zebras.MenuMan.UITests

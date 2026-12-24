@@ -28,7 +28,10 @@ struct AppLists: View {
                     systemImage: "eye.fill",
                 )
             } else {
-                Text("Drag apps between lists to hide or show them. If an app has two icons, both hide together.")
+                Text("""
+                Drag apps between lists to hide or show them. If an app has two icons, both hide together. Apple’s \
+                older menu extras, such as Time Machine and VPN, are one entry and hide together.
+                """)
             }
             HStack(spacing: SettingsLayout.gap) {
                 column(
@@ -143,7 +146,8 @@ struct AppLists: View {
         ].compactMap(\.self).joined(separator: ", ")
         return HStack {
             HStack {
-                Image(nsImage: app.icon).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                Image(nsImage: app.icon).resizable().scaledToFit().frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
                 Text(app.name).lineLimit(1).help(app.name)
                 Spacer()
                 if app.isNew { Text("New").font(.caption.bold()).foregroundStyle(.tint) }
