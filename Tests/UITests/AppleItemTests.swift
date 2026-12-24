@@ -1,59 +1,191 @@
+import AppKit
 import XCTest
 
-/// Only the real menu bar shows whether Control Center obeys its setting, and whether a press on its item opens it.
+/// Only the real menu bar shows whether macOS obeys what MenuMan sets for Apple's items, and whether a press on one
+/// opens it. A VM can show them all, so one that doesn't appear is a failure, and no reason to skip.
 final class AppleItemTests: XCTestCase {
     private struct SettingFailed: Error {}
 
-    /// Control Center's setting for Sound on this Mac. Nil if it has none.
-    private nonisolated static func sound() throws -> NSObject? {
-        let domain = "com.apple.controlcenter" as CFString
-        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) else {
-            throw SettingFailed()
+    /// One of macOS's settings, or MenuMan's.
+    private struct Setting {
+        var domain = "com.apple.controlcenter"
+        let key: String
+        /// Whether each Mac has its own.
+        var isByHost = true
+        /// The app that reads it only at its launch.
+        var reader: String?
+
+        private var host: CFString { isByHost ? kCFPreferencesCurrentHost : kCFPreferencesAnyHost }
+
+        func value() throws -> NSObject? {
+            guard CFPreferencesSynchronize(domain as CFString, kCFPreferencesCurrentUser, host) else {
+                throw SettingFailed()
+            }
+            return CFPreferencesCopyValue(key as CFString, domain as CFString, kCFPreferencesCurrentUser, host)
+                as? NSObject
         }
-        return CFPreferencesCopyValue("Sound" as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
-            as? NSObject
+
+        func set(_ value: NSObject?) throws {
+            CFPreferencesSetValue(key as CFString, value, domain as CFString, kCFPreferencesCurrentUser, host)
+            guard try self.value() == value else { throw SettingFailed() }
+            // macOS starts it again.
+            guard let reader else { return }
+            NSRunningApplication.runningApplications(withBundleIdentifier: reader).forEach { $0.forceTerminate() }
+        }
+
+        /// Changes it until the end of the test. Whatever happens to MenuMan, this Mac gets its setting back, and a
+        /// failure of that fails the test.
+        func set(_ value: NSObject?, during test: XCTestCase) throws {
+            nonisolated(unsafe) let original = try self.value()
+            test.addTeardownBlock { try set(original) }
+            try set(value)
+        }
     }
 
-    private nonisolated static func setSound(_ value: NSObject?) throws {
-        let domain = "com.apple.controlcenter" as CFString
-        CFPreferencesSetValue("Sound" as CFString, value, domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
-        guard try sound() == value else { throw SettingFailed() }
+    private let spotlight = "com.apple.campo"
+    @MainActor private let menuBar = XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent")
+
+    /// - Parameter old: The module's setting before MenuMan hides it. Macs have other values than MenuMan's own.
+    @MainActor
+    private func checkModule(_ key: String, _ id: String, _ name: String, old: Int = 18) throws {
+        let id = "com.apple.menuextra.\(id)"
+        let item = menuBar.statusItems[id]
+        let setting = Setting(key: key)
+        try setting.set(18 as NSNumber, during: self)
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(name) can be in the menu bar")
+        try setting.set(old as NSNumber)
+        try checkHiding(id, name, item, through: setting, values: (hidden: 8 as NSNumber, old: old as NSNumber))
+    }
+
+    /// The test may not read the switches, so MenuMan's own note of the records that it added has to do. MenuMan
+    /// changes it back only after a read shows that the record is gone.
+    @MainActor
+    private func checkApp(_ id: String, _ name: String, _ item: XCUIElement) throws {
+        let added = Setting(domain: "com.13zebras.MenuMan.dev", key: "appleRecordsAdded", isByHost: false)
+        try checkHiding(id, name, item, through: added, values: (hidden: [id] as NSArray, old: [] as NSArray))
     }
 
     @MainActor
-    func testAHiddenModuleOpensFromTheBarAndComesBackAtQuit() throws {
-        // Without the setting as it is now, nothing could put it back: the test ends here.
-        nonisolated(unsafe) let original = try Self.sound()
-        // Whatever happens to MenuMan, this Mac gets its setting back. A failure of that fails the test.
-        addTeardownBlock { try Self.setSound(original) }
-        let item = XCUIApplication(bundleIdentifier: "com.apple.MenuBarAgent").statusItems["com.apple.menuextra.sound"]
+    private func launchMenuMan(hiding ids: String...) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(com.apple.menuextra.sound)", "-alwaysHiddenApps", "()",
+            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\"\(ids.joined(separator: "\",\""))\")",
+            "-alwaysHiddenApps", "()",
             // Only a pick that opened something closes the bar.
             "-hiddenBarClosing",
             "<dict><key>pick</key><true/><key>clickElsewhere</key><false/><key>timer</key><false/></dict>",
         ]
         app.launch()
-        defer { app.terminate() }
+        XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    private func quit(_ app: XCUIApplication) {
         let icon = app.statusItems["DEV MenuMan"]
-        XCTAssertTrue(icon.waitForExistence(timeout: 10))
-        XCTAssertTrue(item.waitForNonExistence(timeout: 5), "MenuMan hides Sound")
-        XCTAssertEqual(try Self.sound() as? Int, 8, "It hides Sound through Control Center's own setting")
-
-        icon.click()
-        let entry = app.buttons["Sound"].firstMatch
-        entry.click()
-        XCTAssertTrue(item.waitForExistence(timeout: 5), "The pick shows Sound")
-        // Control Center shows its panel to no test, so MenuMan's own reactions to it are the proof that it opened.
-        // A press that opens nothing leaves the bar open, and Sound in the menu bar for 12 seconds.
-        XCTAssertTrue(entry.waitForNonExistence(timeout: 3), "MenuMan hears that the panel opened, and closes the bar")
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(item.waitForNonExistence(timeout: 3), "Sound hides again soon after its panel has closed")
-
         icon.rightClick()
         icon.menuItems["Quit DEV MenuMan"].click()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        XCTAssertEqual(try Self.sound(), original, "Quitting puts the exact setting back")
+    }
+
+    /// Hides an item that is in the menu bar, picks it from the hidden bar, and quits.
+    @MainActor
+    private func checkHiding(
+        _ id: String, _ name: String, _ item: XCUIElement, through setting: Setting,
+        values: (hidden: NSObject, old: NSObject),
+    ) throws {
+        XCTAssertTrue(item.waitForExistence(timeout: 15), "\(name) is in the menu bar")
+        let app = launchMenuMan(hiding: id)
+        defer { app.terminate() }
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5), "MenuMan hides \(name)")
+        XCTAssertEqual(try setting.value(), values.hidden, "It hides \(name) through its setting")
+
+        app.statusItems["DEV MenuMan"].click()
+        let entry = app.buttons[name].firstMatch
+        entry.click()
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "The pick shows \(name)")
+        // Control Center shows its panel to no test, so MenuMan's own reactions to it are the proof that it opened.
+        // A press that opens nothing leaves the bar open, and the item in the menu bar for 12 seconds.
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 3), "MenuMan hears that \(name) opened, and closes the bar")
+        // Spotlight has the keyboard. A key for MenuMan would not reach it.
+        let front = id == spotlight ? XCUIApplication(bundleIdentifier: id) : app
+        front.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(item.waitForNonExistence(timeout: 3), "\(name) hides again soon after it has closed")
+
+        quit(app)
+        XCTAssertEqual(try setting.value(), values.old, "Quitting puts the exact setting back")
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "Quitting shows \(name) again")
+    }
+
+    @MainActor func testWiFi() throws { try checkModule("WiFi", "wifi", "Wi‑Fi", old: 2) }
+    @MainActor func testBluetooth() throws { try checkModule("Bluetooth", "bluetooth", "Bluetooth") }
+    @MainActor func testSound() throws { try checkModule("Sound", "sound", "Sound", old: 16) }
+    @MainActor func testDisplay() throws { try checkModule("Display", "display", "Display", old: 16) }
+    @MainActor func testFocus() throws { try checkModule("FocusModes", "focusmode", "Focus") }
+    @MainActor func testScreenMirroring() throws {
+        try checkModule("ScreenMirroring", "screen-mirroring", "Screen Mirroring")
+    }
+
+    @MainActor func testAirDrop() throws { try checkModule("AirDrop", "airdrop", "AirDrop") }
+    @MainActor func testAccessibilityShortcuts() throws {
+        try checkModule("AccessibilityShortcuts", "accessibility-shortcuts", "Accessibility Shortcuts")
+    }
+
+    @MainActor func testHearing() throws { try checkModule("Hearing", "hearing", "Hearing") }
+    @MainActor func testMusicRecognition() throws {
+        try checkModule("MusicRecognition", "musicrecognition", "Music Recognition")
+    }
+
+    @MainActor func testVoiceControl() throws { try checkModule("VoiceControl", "voice-control", "Voice Control") }
+    @MainActor func testFastUserSwitching() throws {
+        try checkModule("UserSwitcher", "user", "Fast User Switching", old: 2)
+    }
+
+    /// A Mac can also have no setting for a module, or one of its own that hides it.
+    @MainActor
+    func testQuittingPutsBackSettingsThatHide() throws {
+        let sound = Setting(key: "Sound"), user = Setting(key: "UserSwitcher")
+        try sound.set(nil, during: self)
+        try user.set(24 as NSNumber, during: self)
+        let app = launchMenuMan(hiding: "com.apple.menuextra.sound", "com.apple.menuextra.user")
+        defer { app.terminate() }
+        XCTAssertEqual(try sound.value(), 8 as NSNumber)
+        XCTAssertEqual(try user.value(), 8 as NSNumber)
+        quit(app)
+        XCTAssertNil(try sound.value())
+        XCTAssertEqual(try user.value(), 24 as NSNumber)
+    }
+
+    @MainActor
+    func testTextInput() throws {
+        try Setting(domain: "com.apple.TextInputMenu", key: "visible", isByHost: false).set(
+            true as NSNumber,
+            during: self,
+        )
+        // The VMs' input source.
+        try checkApp("com.apple.TextInputMenuAgent", "Text Input", menuBar.buttons["U.S."])
+    }
+
+    @MainActor
+    func testSpotlight() throws {
+        try Setting(key: "Spotlight").set(18 as NSNumber, during: self)
+        try Setting(domain: "com.apple.Spotlight", key: "MenuItemHidden").set(false as NSNumber, during: self)
+        try checkApp(spotlight, "Spotlight", menuBar.buttons["Spotlight"])
+    }
+
+    @MainActor
+    func testTimeMachine() throws {
+        let extras = "com.apple.systemuiserver"
+        // SystemUIServer adds this one itself.
+        let visible = Setting(
+            domain: extras,
+            key: "NSStatusItem VisibleCC com.apple.menuextra.TimeMachine",
+            isByHost: false,
+        )
+        try visible.set(true as NSNumber, during: self)
+        try Setting(domain: extras, key: "menuExtras", isByHost: false, reader: extras)
+            .set(["/System/Library/CoreServices/Menu Extras/TimeMachine.menu"] as NSArray, during: self)
+        // Its icon has no name, and is the only one of this type.
+        try checkApp(extras, "Time Machine, VPN, and Other Extras", menuBar.otherElements.firstMatch)
     }
 }
