@@ -198,7 +198,7 @@ extension MenuBarSwitches {
     /// Queue before applying the lists because the last switch values may be stale.
     private func showOrWait(_ bundleIDs: Set<String>) {
         waitingToShow.formUnion(bundleIDs)
-        applyLists()
+        applyWithRetry()
     }
 
     /// Takes these apps as sorted, so that only later ones are new. Does nothing after the first time.
@@ -215,7 +215,7 @@ extension MenuBarSwitches {
         if updateProblem == nil { switchesChanged() }
     }
 
-    /// Undoes MenuMan's switch changes, and keeps the lists for the next launch. For quitting.
+    /// Undoes MenuMan's switch changes, and keeps the lists for the next launch. For quitting. Tries twice.
     /// - Returns: False if that failed. `problem` says why.
     public func restore() -> Bool {
         // No need to hide a picked app first. Its original switch is already recorded.
@@ -228,16 +228,20 @@ extension MenuBarSwitches {
         toTurnOff = toTurnOff.filter { group(of: $0) != .visible }
         var restored = true
         if !toTurnOn.isEmpty || !toTurnOff.isEmpty || !added.isEmpty {
-            update { apps in
-                for id in toTurnOn { apps.setAllowed(true, for: id) }
-                for id in toTurnOff { apps.setAllowed(false, for: id) }
-                for id in added { apps.remove(id) }
-            }
-            restored = updateProblem == nil
+            restored = restoreSwitches() || restoreSwitches()
         }
         // Also after switches that couldn't be restored: each store gets back what it can.
-        modulesFailed = !applyModules(hiding: [])
+        modulesFailed = !(applyModules(hiding: []) || applyModules(hiding: []))
         return restored && !modulesFailed
+    }
+
+    private func restoreSwitches() -> Bool {
+        update { apps in
+            for id in toTurnOn { apps.setAllowed(true, for: id) }
+            for id in toTurnOff { apps.setAllowed(false, for: id) }
+            for id in added { apps.remove(id) }
+        }
+        return updateProblem == nil
     }
 
     func switchesChanged() {

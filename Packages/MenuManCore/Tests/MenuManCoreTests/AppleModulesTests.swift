@@ -123,6 +123,19 @@ extension AppleItemsTests {
     }
 
     @Test
+    func `a hidden module can be picked while the switches have a problem, but an app can't`() {
+        let switches = launch()
+        switches.setLists(hidden: [sound, caffeine, extras], alwaysHidden: [])
+        store.problem = .noAccess
+        #expect(switches.showForPick(sound))
+        #expect(settings == ["Sound": 18, "WiFi": 2])
+        switches.endPick()
+        #expect(settings == ["Sound": 8, "WiFi": 2])
+        #expect(!switches.showForPick(caffeine))
+        #expect(!switches.showForPick(extras))
+    }
+
+    @Test
     func `showing everything stays on when a module fails, and Try Again shows the module`() {
         let switches = launch()
         switches.move(sound, to: .hidden)
