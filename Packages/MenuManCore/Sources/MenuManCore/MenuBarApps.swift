@@ -18,17 +18,23 @@ public struct MenuBarApp: Identifiable, Equatable, Sendable {
     /// Whether it runs in Hidden or Always Hidden, and macOS has no switch for it yet. An icon that it has stays
     /// until then.
     public let isWaitingForSwitch: Bool
+    /// Set for one of Apple's own items, which is always listed.
+    public let appleItem: AppleItem?
 
-    public var isInstalled: Bool { url != nil }
+    public var isInstalled: Bool { url != nil || appleItem != nil }
 
     public var icon: NSImage {
-        url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle)
+        if let appleItem, let symbol = NSImage(systemSymbolName: appleItem.symbol, accessibilityDescription: nil) {
+            return symbol
+        }
+        return url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }
 }
 
 /// Lists the apps that have menu bar icons: those that macOS has a switch for, and those that Accessibility finds.
 ///
-/// Apple's own items without a switch are left out, and so are the apps that can't be hidden, such as MenuMan.
+/// Of Apple's own items, it lists those in `AppleItem.all`. The apps that can't be hidden, such as MenuMan, are left
+/// out.
 @MainActor
 @Observable
 public final class MenuBarApps {
@@ -98,7 +104,7 @@ public final class MenuBarApps {
         _ app: MenuBarApp, beforeOpen: @escaping @MainActor () -> Void = {}, onOpen: @escaping @MainActor () -> Void,
     ) {
         cancelPick()
-        let processes = running.filter { $0.bundleID == app.id }.map(\.processID)
+        let processes = running.filter { $0.bundleID == owner(of: app) }.map(\.processID)
         guard !processes.isEmpty else {
             pickMessage = "\(app.name) isn’t running."
             return
@@ -125,7 +131,7 @@ public final class MenuBarApps {
                 guard await (try? sleepForPick(.seconds(4))) != nil, !Task.isCancelled else { return }
                 finishPick(app)
             }
-            for await event in source.openIcon(in: processes) {
+            for await event in source.openIcon(in: processes, module: app.appleItem?.module == nil ? nil : app.id) {
                 guard !Task.isCancelled else { return }
                 handle(event, app: app, beforeOpen: beforeOpen, onOpen: onOpen)
             }
@@ -190,8 +196,13 @@ public final class MenuBarApps {
     /// True while the app is still picked, MenuMan may still press, and the process with the icon still runs.
     private func isActive(_ app: MenuBarApp) -> Bool {
         switches.picked == app.id && hasAccessibility && running.contains {
-            $0.bundleID == app.id && (owner == nil || owner == $0.processID)
+            $0.bundleID == owner(of: app) && (owner == nil || owner == $0.processID)
         }
+    }
+
+    /// The bundle ID of the app that opens what a press on the item opens.
+    private func owner(of app: MenuBarApp) -> String {
+        app.appleItem?.module == nil ? app.id : AppleItem.controlCenter
     }
 
     private func endLostPick(_ app: MenuBarApp) {
@@ -258,20 +269,24 @@ public final class MenuBarApps {
     }
 
     private func apps(in bundleIDs: some Sequence<String>, runningURLs: [String: URL]) -> [MenuBarApp] {
-        bundleIDs.compactMap { bundleID in
+        let appleItems = source.appleItems
+        return bundleIDs.compactMap { bundleID in
             let url = url(of: bundleID, runningURLs), group = switches.group(of: bundleID)
+            let appleItem = appleItems.first { $0.id == bundleID }
             // Only a list keeps an app that isn't installed. The switch alone is what macOS keeps of a deleted app.
-            guard canHide(bundleID), url != nil || group != .visible else { return nil }
+            guard canHide(bundleID), url != nil || group != .visible || appleItem != nil else { return nil }
             return MenuBarApp(
                 id: bundleID,
                 // A bundle ID keeps its ending, which can tell two apart.
-                name: url.map(Self.displayName) ?? bundleID,
+                name: appleItem?.name ?? url.map(Self.displayName) ?? bundleID,
                 url: url,
                 group: group,
-                isRunning: runningURLs[bundleID] != nil,
+                // Control Center shows its modules.
+                isRunning: runningURLs[appleItem?.module == nil ? bundleID : AppleItem.controlCenter] != nil,
                 isNew: isNew(bundleID),
                 isWaitingForSwitch: group != .visible && runningURLs[bundleID] != nil
                     && switches.hasNoSwitch(bundleID),
+                appleItem: appleItem,
             )
         }
     }
@@ -290,6 +305,7 @@ public final class MenuBarApps {
         Set(switches.isAllowed.keys)
             .union(switches.hidden).union(switches.alwaysHidden)
             .union(withIcons.filter { runningURLs[$0] != nil })
+            .union(source.appleItems.map(\.id))
             .filter(canHide)
     }
 
@@ -299,7 +315,9 @@ public final class MenuBarApps {
     }
 
     private func isNew(_ bundleID: String) -> Bool {
+        // Apple's items were always there.
         switches.sorted?.contains(bundleID) == false && switches.group(of: bundleID) == .visible
+            && !source.appleItems.contains { $0.id == bundleID }
     }
 
     /// Reads the menu bar again. For launch, and after a permission is given: call `MenuBarSwitches.applyLists()`

@@ -113,9 +113,13 @@ final class FakeSource: AppSource {
     var iconOwners: Set<String> = []
     var events = AsyncStream<IconEvent>.makeStream()
     private(set) var presses = 0
+    /// None, so that a test lists only its own apps.
+    var appleItems: [AppleItem] = []
+    private(set) var pressed: (processes: [pid_t], module: String?)?
 
-    func openIcon(in _: [pid_t]) -> AsyncStream<IconEvent> {
+    func openIcon(in processes: [pid_t], module: String?) -> AsyncStream<IconEvent> {
         presses += 1
+        pressed = (processes, module)
         return events.stream
     }
 
@@ -137,6 +141,23 @@ final class FakeSource: AppSource {
 
     func url(of bundleID: String) -> URL? {
         installed[bundleID].map { URL(filePath: $0) }
+    }
+}
+
+@MainActor
+final class FakeModules: ModuleStore {
+    var values: [String: Any]
+
+    init(_ values: [String: Any] = [:]) {
+        self.values = values
+    }
+
+    func value(of module: String) -> Any? {
+        values[module]
+    }
+
+    func set(_ value: Any?, for module: String) {
+        values[module] = value
     }
 }
 

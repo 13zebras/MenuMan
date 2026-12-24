@@ -74,7 +74,7 @@ final class HiddenBar: NSObject {
             let states = Observations {
                 (
                     HiddenBarView(
-                        entries: apps.hidden.map(HiddenBarEntry.app) + [.textInput],
+                        entries: Self.entries(apps.hidden),
                         style: preferences.barStyle, spacing: preferences.barSpacing,
                         message: apps.pickMessage, bar: self,
                     ),
@@ -276,6 +276,12 @@ final class HiddenBar: NSObject {
         content?.view.removeFromSuperview()
         content = nil
         backdrop.clear()
+    }
+
+    /// MenuMan's own Text Input entry would be a second one next to Apple's.
+    private static func entries(_ hidden: [MenuBarApp]) -> [HiddenBarEntry] {
+        hidden
+            .map(HiddenBarEntry.app) + (hidden.contains { $0.id == "com.apple.TextInputMenuAgent" } ? [] : [.textInput])
     }
 }
 

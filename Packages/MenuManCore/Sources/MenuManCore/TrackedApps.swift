@@ -35,6 +35,20 @@ struct TrackedApps {
         }
     }
 
+    /// Adds a record with the switch on, as macOS makes one for an app. Only for Apple's own apps, which get none.
+    mutating func add(_ bundleID: String) {
+        guard isAllowed[bundleID] == nil else { return }
+        let location: [String: Any] = ["bundle": ["_0": bundleID]]
+        let record: [String: Any] = ["isAllowed": true, "location": location, "menuItemLocations": [location]]
+        records += [location, record]
+    }
+
+    mutating func remove(_ bundleID: String) {
+        for index in stride(from: 0, to: records.count, by: 2).reversed() where self.bundleID(at: index) == bundleID {
+            records.removeSubrange(index ... index + 1)
+        }
+    }
+
     func data() throws -> Data {
         try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
     }

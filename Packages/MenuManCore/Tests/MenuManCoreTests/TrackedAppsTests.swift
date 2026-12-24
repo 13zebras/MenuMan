@@ -26,6 +26,24 @@ struct TrackedAppsTests {
     }
 
     @Test
+    func `adds a record with the switch on, and removes it without a trace`() throws {
+        var apps = try TrackedApps(data: fixture())
+        apps.add("com.apple.systemuiserver")
+        apps.add(caffeine)
+        #expect(apps.isAllowed == [caffeine: true, timer: true, "com.apple.systemuiserver": true])
+        let records = try #require(try PropertyListSerialization.propertyList(from: apps.data(), format: nil) as? [Any])
+        let location = ["bundle": ["_0": "com.apple.systemuiserver"]]
+        #expect(records[records.count - 2] as? [String: [String: String]] == location)
+        let record = try #require(records.last as? [String: Any])
+        #expect(record["location"] as? [String: [String: String]] == location)
+        #expect(record["menuItemLocations"] as? [[String: [String: String]]] == [location])
+
+        apps.remove("com.apple.systemuiserver")
+        apps.remove("com.example.unknown")
+        #expect(try text(apps.data()) == text(fixture()))
+    }
+
+    @Test
     func `accepts an empty list`() throws {
         #expect(try TrackedApps(data: binary([String]())).isAllowed.isEmpty)
     }

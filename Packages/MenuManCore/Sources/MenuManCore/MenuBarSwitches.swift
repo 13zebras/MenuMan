@@ -85,17 +85,34 @@ public final class MenuBarSwitches {
         }
     }
 
+    /// The records that MenuMan added for Apple's apps, and must remove again, even after a crash.
+    @ObservationIgnored var added: Set<String> {
+        didSet { defaults.set(added.sorted(), forKey: Keys.added) }
+    }
+
+    /// A module's old Control Center setting, by item ID: empty if it had none. Restored even after a crash.
+    @ObservationIgnored var moduleValues: [String: [Any]] {
+        didSet { defaults.set(moduleValues, forKey: Keys.moduleValues) }
+    }
+
     @ObservationIgnored let store: any SwitchStore
-    @ObservationIgnored private let defaults: UserDefaults
+    /// Nil if Control Center's modules can't be hidden, as in most tests.
+    @ObservationIgnored let modules: any ModuleStore?
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let ownBundleID: String?
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "MenuMan", category: "switches",
     )
 
     /// - Parameter ownBundleID: MenuMan's, which can't be hidden.
-    public init(store: any SwitchStore, defaults: UserDefaults, ownBundleID: String? = nil) {
+    public init(
+        store: any SwitchStore, defaults: UserDefaults, ownBundleID: String? = nil, modules: any ModuleStore? = nil,
+    ) {
         self.store = store
+        self.modules = modules
         self.defaults = defaults
+        added = Set(defaults.stringArray(forKey: Keys.added) ?? [])
+        moduleValues = defaults.dictionary(forKey: Keys.moduleValues) as? [String: [Any]] ?? [:]
         self.ownBundleID = ownBundleID
         // A saved list can hold what Settings and an import refuse.
         let saved = { (defaults.stringArray(forKey: $0) ?? []).filter { Self.canHide($0, ownBundleID: ownBundleID) } }
@@ -194,10 +211,12 @@ extension MenuBarSwitches {
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
         toTurnOff = toTurnOff.filter { group(of: $0) != .visible }
-        guard !toTurnOn.isEmpty || !toTurnOff.isEmpty else { return true }
+        applyModules(hiding: [])
+        guard !toTurnOn.isEmpty || !toTurnOff.isEmpty || !added.isEmpty else { return true }
         update { apps in
             for id in toTurnOn { apps.setAllowed(true, for: id) }
             for id in toTurnOff { apps.setAllowed(false, for: id) }
+            for id in added { apps.remove(id) }
         }
         return updateProblem == nil
     }
@@ -224,17 +243,14 @@ extension MenuBarSwitches {
         }
     }
 
-    private func temporarilyShown(_ id: String) -> Bool {
-        isShowingEverything || id == picked || (matches[id] != nil && !dismissed.contains(id) && hidden.contains(id))
-    }
-
     private func applyVisibility(in apps: inout TrackedApps) throws {
-        let recorded = (toTurnOn, toTurnOff)
+        let recorded = (toTurnOn, toTurnOff, added)
         // The last check before a switch goes off, however the app got into a list.
         let listed = Set(hidden + alwaysHidden).filter(canHide)
         for id in toTurnOn.union(waitingToShow).subtracting(listed) {
             apps.setAllowed(true, for: id)
         }
+        updateRecords(in: &apps, hiding: listed)
         let current = apps.isAllowed
         for id in listed {
             guard let allowed = current[id] else { continue }
@@ -251,11 +267,12 @@ extension MenuBarSwitches {
             apps.setAllowed(show, for: id)
         }
         // Save before the switches change, so a crash can't lose the original state.
-        guard defaults.synchronize() || recorded == (toTurnOn, toTurnOff) else {
+        guard defaults.synchronize() || recorded == (toTurnOn, toTurnOff, added) else {
             // What is not saved must not look saved to a later attempt.
-            (toTurnOn, toTurnOff) = recorded
+            (toTurnOn, toTurnOff, added) = recorded
             throw SwitchProblem.writeFailed
         }
+        applyModules(hiding: listed)
     }
 
     /// Reads the switches, and lets `change` edit them, on the data that a write can start from.
@@ -269,11 +286,12 @@ extension MenuBarSwitches {
         // Whatever reads first, the lists must not undo an outside change to a switch written without a check.
         if unchecked, !listsWin { takeOutsideChanges(from: before) }
         unchecked = false
-        let recorded = (toTurnOn, toTurnOff)
+        let recorded = (toTurnOn, toTurnOff, added)
         // Until something is written, there is no more to restore than before.
         let forgetStaged = { [self] in
             toTurnOn.formIntersection(recorded.0)
             toTurnOff.formIntersection(recorded.1)
+            added.formIntersection(recorded.2)
         }
         do {
             try change(&apps)
@@ -353,7 +371,9 @@ extension MenuBarSwitches {
     private func forgetRestored(_ isAllowed: [String: Bool]) {
         // An app without a switch has nothing to wait for.
         waitingToShow = waitingToShow.filter { isAllowed[$0] == false }
-        toTurnOn = toTurnOn.filter { isAllowed[$0] != true }
+        added = added.filter { isAllowed[$0] != nil }
+        // A record that MenuMan added and removed again leaves no switch to turn on.
+        toTurnOn = toTurnOn.filter { isAllowed[$0] != true && (isAllowed[$0] != nil || !AppleItem.needsRecord($0)) }
         toTurnOff = toTurnOff.filter { isAllowed[$0] != false && group(of: $0) != .visible }
     }
 }

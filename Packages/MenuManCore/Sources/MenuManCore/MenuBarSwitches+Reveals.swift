@@ -40,12 +40,12 @@ extension MenuBarSwitches {
     func showForPick(_ id: String) -> Bool {
         endPick()
         switchesChanged()
-        guard group(of: id) == .hidden, isAllowed[id] != nil, updateProblem == nil else { return false }
+        guard group(of: id) == .hidden, isOn(id) != nil, updateProblem == nil else { return false }
         failedToggle = false
         picked = id
         pressIsPending = true
         applyLists()
-        guard updateProblem == nil, isAllowed[id] == true, picked == id else {
+        guard updateProblem == nil, isOn(id) == true, picked == id else {
             endPick()
             return false
         }
@@ -57,6 +57,10 @@ extension MenuBarSwitches {
         switchesChanged()
         clearPick()
         applyWithRetry()
+    }
+
+    func temporarilyShown(_ id: String) -> Bool {
+        isShowingEverything || id == picked || (matches[id] != nil && !dismissed.contains(id) && hidden.contains(id))
     }
 
     func clearPick() {

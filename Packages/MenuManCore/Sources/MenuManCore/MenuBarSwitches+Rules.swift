@@ -8,7 +8,7 @@ public extension MenuBarSwitches {
     }
 
     func showReason(for id: String) -> ShowReason? {
-        guard !isShowingEverything, picked != id, !dismissed.contains(id), isAllowed[id] == true else { return nil }
+        guard !isShowingEverything, picked != id, !dismissed.contains(id), isOn(id) == true else { return nil }
         return matches[id]
     }
 

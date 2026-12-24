@@ -1,0 +1,100 @@
+import Foundation
+
+/// One of Apple's own menu bar items that MenuMan can hide. The list is fixed. What is not in it can't be hidden: the
+/// clock, Control Center's icon, and the recording, microphone, and camera indicators.
+public struct AppleItem: Sendable, Equatable {
+    /// What the lists hold. The bundle ID of the item's app, or for a Control Center module, the identifier of its
+    /// item in the menu bar.
+    public let id: String
+    public let name: String
+    /// An SF Symbol. MenuMan can't read the item's own icon.
+    public let symbol: String
+    /// The module's key in Control Center's settings. Nil for an app: MenuMan adds an "Allow in Menu Bar" record for
+    /// it, which macOS doesn't make for its own apps.
+    public let module: String?
+
+    /// Control Center opens the panels of its modules.
+    static let controlCenter = "com.apple.controlcenter"
+
+    public static let all = [
+        // SystemUIServer shows every older menu extra, so they hide together.
+        AppleItem("com.apple.systemuiserver", "Time Machine, VPN, and Other Extras", "clock.arrow.circlepath"),
+        AppleItem("com.apple.TextInputMenuAgent", "Text Input", "keyboard"),
+        // The app that shows Spotlight's icon.
+        AppleItem("com.apple.campo", "Spotlight", "magnifyingglass"),
+        AppleItem("com.apple.menuextra.wifi", "Wi‑Fi", "wifi", module: "WiFi"),
+        AppleItem("com.apple.menuextra.bluetooth", "Bluetooth", "dot.radiowaves.right", module: "Bluetooth"),
+        AppleItem("com.apple.menuextra.sound", "Sound", "speaker.wave.2.fill", module: "Sound"),
+        AppleItem("com.apple.menuextra.display", "Display", "display", module: "Display"),
+        AppleItem("com.apple.menuextra.focusmode", "Focus", "moon.fill", module: "FocusModes"),
+        AppleItem(
+            "com.apple.menuextra.screen-mirroring", "Screen Mirroring", "rectangle.on.rectangle",
+            module: "ScreenMirroring",
+        ),
+        AppleItem("com.apple.menuextra.airdrop", "AirDrop", "dot.radiowaves.left.and.right", module: "AirDrop"),
+        AppleItem(
+            "com.apple.menuextra.accessibility-shortcuts", "Accessibility Shortcuts", "accessibility",
+            module: "AccessibilityShortcuts",
+        ),
+        AppleItem("com.apple.menuextra.hearing", "Hearing", "ear", module: "Hearing"),
+        AppleItem(
+            "com.apple.menuextra.musicrecognition",
+            "Music Recognition",
+            "music.note",
+            module: "MusicRecognition",
+        ),
+        AppleItem("com.apple.menuextra.voice-control", "Voice Control", "waveform", module: "VoiceControl"),
+        AppleItem("com.apple.menuextra.user", "Fast User Switching", "person.crop.circle", module: "UserSwitcher"),
+    ]
+
+    private init(_ id: String, _ name: String, _ symbol: String, module: String? = nil) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.module = module
+    }
+
+    static func with(id: String) -> AppleItem? {
+        all.first { $0.id == id }
+    }
+
+    /// Whether MenuMan adds the record that hides this app's item.
+    static func needsRecord(_ id: String) -> Bool {
+        with(id: id).map { $0.module == nil } ?? false
+    }
+}
+
+/// Control Center's own setting for each of its modules: whether it shows in the menu bar. Tests use a made-up one.
+@MainActor
+public protocol ModuleStore {
+    func value(of module: String) -> Any?
+    /// Nil removes the setting.
+    func set(_ value: Any?, for module: String)
+}
+
+/// Control Center's values for a module that always shows in the menu bar, and for one that never does.
+enum ModuleValue {
+    static let shown = 18
+    static let hidden = 8
+}
+
+/// Control Center notices a change at once. It keeps one set of these settings for each Mac.
+public final class ControlCenterModules: ModuleStore {
+    private let domain = AppleItem.controlCenter as CFString
+
+    public init() {}
+
+    public func value(of module: String) -> Any? {
+        // System Settings may have changed it.
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        return CFPreferencesCopyValue(module as CFString, domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+    }
+
+    public func set(_ value: Any?, for module: String) {
+        CFPreferencesSetValue(
+            module as CFString, value.map { $0 as CFPropertyList }, domain, kCFPreferencesCurrentUser,
+            kCFPreferencesCurrentHost,
+        )
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+    }
+}
