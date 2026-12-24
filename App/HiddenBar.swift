@@ -308,7 +308,9 @@ extension HiddenBar {
         guard isOn else { return }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let outsideClick = { [weak self] (event: NSEvent) in
-            guard let self, event.window !== panel else { return }
+            guard let self, event.window !== panel,
+                  // Not the click that opens the picked Spotlight.
+                  event.cgEvent?.getIntegerValueField(.eventSourceUserData) != WorkspaceApps.clickMark else { return }
             // Only such a click can ask for the bar again.
             dismissalTime = event.timestamp
             let asksForBar = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)

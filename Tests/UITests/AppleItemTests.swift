@@ -65,15 +65,17 @@ final class AppleItemTests: XCTestCase {
         try checkHiding(id, name, item, through: added, values: (hidden: [id] as NSArray, old: [] as NSArray))
     }
 
+    /// - Parameter closing: What closes the bar. Normally, only a pick that opened something.
     @MainActor
-    private func launchMenuMan(hiding ids: String...) -> XCUIApplication {
+    private func launchMenuMan(
+        hiding ids: String...,
+        closing: String = "<key>pick</key><true/><key>clickElsewhere</key><false/>",
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-startAtLoginWasSetUp", "YES", "-hiddenApps", "(\"\(ids.joined(separator: "\",\""))\")",
-            "-alwaysHiddenApps", "()",
-            // Only a pick that opened something closes the bar.
-            "-hiddenBarClosing",
-            "<dict><key>pick</key><true/><key>clickElsewhere</key><false/><key>timer</key><false/></dict>",
+            "-startAtLoginWasSetUp", "YES",
+            "-hiddenApps", "(\(ids.map { "\"\($0)\"" }.joined(separator: ",")))", "-alwaysHiddenApps", "()",
+            "-hiddenBarClosing", "<dict>\(closing)<key>timer</key><false/></dict>",
         ]
         app.launch()
         XCTAssertTrue(app.statusItems["DEV MenuMan"].waitForExistence(timeout: 10))
@@ -172,6 +174,29 @@ final class AppleItemTests: XCTestCase {
         try Setting(key: "Spotlight").set(18 as NSNumber, during: self)
         try Setting(domain: "com.apple.Spotlight", key: "MenuItemHidden").set(false as NSNumber, during: self)
         try checkApp(spotlight, "Spotlight", menuBar.buttons["Spotlight"])
+    }
+
+    /// MenuMan opens Spotlight with a click of its own, which is not a click elsewhere.
+    @MainActor
+    func testPickingSpotlightLeavesTheBarOpen() throws {
+        try Setting(key: "Spotlight").set(18 as NSNumber, during: self)
+        try Setting(domain: "com.apple.Spotlight", key: "MenuItemHidden").set(false as NSNumber, during: self)
+        let app = launchMenuMan(
+            hiding: spotlight, closing: "<key>pick</key><false/><key>clickElsewhere</key><true/>",
+        )
+        defer { app.terminate() }
+        app.statusItems["DEV MenuMan"].click()
+        let entry = app.buttons["Spotlight"].firstMatch
+        entry.click()
+        let panel = XCUIApplication(bundleIdentifier: spotlight)
+        XCTAssertTrue(panel.searchFields.firstMatch.waitForExistence(timeout: 5), "The pick opens Spotlight")
+        XCTAssertFalse(entry.waitForNonExistence(timeout: 2), "The bar stays open")
+        // The first Escape is the bar's.
+        panel.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 3))
+        panel.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(menuBar.buttons["Spotlight"].waitForNonExistence(timeout: 3))
+        quit(app)
     }
 
     @MainActor

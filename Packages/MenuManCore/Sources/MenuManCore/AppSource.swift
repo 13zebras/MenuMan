@@ -48,6 +48,9 @@ public protocol AppSource {
 }
 
 public final class WorkspaceApps: AppSource {
+    /// The user data of the clicks that open a picked icon. Any number that other apps don't use.
+    public nonisolated static let clickMark: Int64 = 0x4D_656E_754D_616E
+
     private var observation: NSKeyValueObservation?
 
     public init() {}
@@ -281,6 +284,7 @@ private final class IconObserver {
             )
             // Not the modifier keys that the user still holds.
             event?.flags = []
+            event?.setIntegerValueField(.eventSourceUserData, value: WorkspaceApps.clickMark)
             event?.post(tap: .cghidEventTap)
             usleep(80000)
         }
