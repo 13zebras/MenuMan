@@ -166,7 +166,7 @@ final class MenuBarSwitchesTests {
         store.ignoresWrites = true
         switches.move(caffeine, to: .hidden)
         store.reportChange()
-        #expect(store.writes == 1)
+        #expect(store.writes == 2, "The move, and its one retry")
         #expect(switches.problem == .writeFailed)
         #expect(switches.isAllowed[caffeine] == true)
     }

@@ -40,12 +40,14 @@ extension MenuBarSwitches {
     func showForPick(_ id: String) -> Bool {
         endPick()
         switchesChanged()
-        guard group(of: id) == .hidden, isOn(id) != nil, updateProblem == nil else { return false }
+        // A module has its own setting, so a problem with the switches doesn't concern it.
+        let isModule = AppleItem.isModule(id)
+        guard group(of: id) == .hidden, isOn(id) != nil, isModule || updateProblem == nil else { return false }
         failedToggle = false
         picked = id
         pressIsPending = true
-        applyLists()
-        guard updateProblem == nil, isOn(id) == true, picked == id else {
+        applyWithRetry()
+        guard isModule || updateProblem == nil, isOn(id) == true, picked == id else {
             endPick()
             return false
         }
