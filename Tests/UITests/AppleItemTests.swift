@@ -196,7 +196,7 @@ final class AppleItemTests: XCTestCase {
         XCTAssertEqual(try user.value(), 8 as NSNumber)
 
         try sound.set(18 as NSNumber)
-        // Not `set`, which checks the value: MenuMan may have changed it by then.
+        // Without the check of the value: MenuMan may have changed it by then.
         try? user.set(18 as NSNumber)
         XCTAssertTrue(menuBar.statusItems[soundID].waitForExistence(timeout: 5), "A Hidden module becomes visible")
         XCTAssertTrue(menuBar.statusItems[userID].waitForNonExistence(timeout: 2), "An Always Hidden one hides again")

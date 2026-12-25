@@ -41,14 +41,14 @@ extension MenuBarSwitches {
             do {
                 if listed.contains(item.id) {
                     try hide(module, of: item.id, in: modules)
-                } else if let old = moduleValues[item.id] {
-                    // The user's own change since then stays.
-                    if try !isOutsideChange(modules.setting(of: module), of: item.id) {
-                        try set(old.first, for: module, of: item.id, in: modules)
-                    }
-                    moduleValues[item.id] = nil
-                    knownModules[item.id] = nil
                 } else {
+                    if let old = moduleValues[item.id] {
+                        // The user's own change since then stays.
+                        if try !isOutsideChange(modules.setting(of: module), of: item.id) {
+                            try set(old.first, for: module, of: item.id, in: modules)
+                        }
+                        moduleValues[item.id] = nil
+                    }
                     knownModules[item.id] = nil
                 }
             } catch {
