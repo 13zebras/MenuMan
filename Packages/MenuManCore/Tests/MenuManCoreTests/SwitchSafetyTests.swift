@@ -253,7 +253,8 @@ final class SwitchSafetyTests {
     /// - Parameters:
     ///   - show: False adds a change elsewhere that isn't reported yet. The toggle then tries the hide already while
     ///     it takes that change in.
-    ///   - noAccess: Whether the folder grant goes away before the write, so that no error says that a write failed.
+    ///   - noAccess: Whether access to the folder goes away before the write, so that no error says that a write
+    ///     failed.
     @Test(arguments: [true, false], [false, true])
     func `a toggle rolls back after a write that failed, also when no read works after it`(
         show: Bool, noAccess: Bool,

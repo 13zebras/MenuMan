@@ -5,7 +5,7 @@ import SwiftUI
 /// in the System Settings of 27.2 and 27.3.
 ///
 /// macOS 27.3 can limit Full Disk Access to a folder, with Choose Folders. That isn't enough: with only that grant,
-/// macOS 27.3 and 27.3.1 still refuse to let an app read the Control Center folder (13Z-1027).
+/// macOS 27.3.1 still refuses to let MenuMan read the Control Center folder (13Z-1027).
 struct SetupView: View {
     let permissions: Permissions
 
