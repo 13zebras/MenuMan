@@ -32,7 +32,17 @@ public final class MenuBarSwitches {
     }
 
     /// A background refresh can fix the switches without retrying a toggle that rolled back.
-    public var problem: SwitchProblem? { updateProblem ?? (failedToggle || modulesFailed ? .writeFailed : nil) }
+    public var problem: SwitchProblem? {
+        updateProblem ?? (failedToggle || modulesFailed ? .writeFailed : iconsStayed ? .notApplied : nil)
+    }
+
+    /// Whether the last check found an icon in the menu bar after its switch went off.
+    var iconsStayed = false
+    /// The apps whose icons must leave the menu bar, until a check sees that they did.
+    @ObservationIgnored var toLeave: Set<String> = []
+    @ObservationIgnored var iconCheck: Task<Void, Never>?
+    /// The first check, then the one retry.
+    @ObservationIgnored var iconWaits: [Duration] = [.milliseconds(500), .seconds(2)]
     var updateProblem: SwitchProblem?
     /// Whether Control Center's setting for a module couldn't be read or written at the last attempt.
     var modulesFailed = false
@@ -113,6 +123,8 @@ public final class MenuBarSwitches {
     @ObservationIgnored let store: any SwitchStore
     /// Nil if Control Center's modules can't be hidden, as in most tests.
     @ObservationIgnored let modules: any ModuleStore?
+    /// Nil if the icons aren't checked, as in most tests.
+    @ObservationIgnored let icons: any IconCheck?
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let ownBundleID: String?
     @ObservationIgnored let log = Logger(
@@ -122,9 +134,11 @@ public final class MenuBarSwitches {
     /// - Parameter ownBundleID: MenuMan's, which can't be hidden.
     public init(
         store: any SwitchStore, defaults: UserDefaults, ownBundleID: String? = nil, modules: any ModuleStore? = nil,
+        icons: any IconCheck? = nil,
     ) {
         self.store = store
         self.modules = modules
+        self.icons = icons
         self.defaults = defaults
         added = Set(defaults.stringArray(forKey: Keys.added) ?? [])
         found = Set(defaults.stringArray(forKey: Keys.found) ?? [])

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             path: "Group Containers/group.com.apple.controlcenter/Library/Preferences",
         )),
         defaults: .standard, ownBundleID: Bundle.main.bundleIdentifier, modules: ControlCenterModules(),
+        icons: WorkspaceApps(),
     )
     private(set) lazy var apps = MenuBarApps(
         switches: switches, source: WorkspaceApps(), ownBundleID: Bundle.main.bundleIdentifier,

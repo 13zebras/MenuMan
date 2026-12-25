@@ -47,7 +47,15 @@ public protocol AppSource {
     func url(of bundleID: String) -> URL?
 }
 
-public final class WorkspaceApps: AppSource {
+/// What the menu bar shows. macOS can save a switch that the menu bar never hears of (13Z-1026), so only the menu
+/// bar can tell whether a change took effect.
+@MainActor
+public protocol IconCheck {
+    /// Whether each app's icon is in the menu bar now, for the apps whose icon Accessibility can read.
+    func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool]
+}
+
+public final class WorkspaceApps: AppSource, IconCheck {
     /// The user data of the clicks that open a picked icon. Any number that other apps don't use.
     public nonisolated static let clickMark: Int64 = 0x4D_656E_754D_616E
 
@@ -91,6 +99,18 @@ public final class WorkspaceApps: AppSource {
         var result: Set<String> = []
         for app in apps where !Task.isCancelled {
             if Self.firstIcon(in: app.processID) != nil { result.insert(app.bundleID) }
+        }
+        return result
+    }
+
+    @concurrent
+    public nonisolated func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool] {
+        var result: [String: Bool] = [:]
+        for id in bundleIDs where !Task.isCancelled {
+            // Any of its processes can own the icon.
+            let icons = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .compactMap { Self.firstIcon(in: $0.processIdentifier) }
+            if !icons.isEmpty { result[id] = icons.contains(where: Self.isOnScreen) }
         }
         return result
     }

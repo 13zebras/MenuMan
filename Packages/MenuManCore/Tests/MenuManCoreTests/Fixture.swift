@@ -154,6 +154,23 @@ final class FakeSource: AppSource {
 }
 
 @MainActor
+final class FakeIcons: IconCheck {
+    /// One answer per check, by bundle ID. The last one stays.
+    var answers: [[String: Bool]]
+    private(set) var checks = 0
+
+    init(_ answers: [String: Bool]...) {
+        self.answers = answers
+    }
+
+    func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool] {
+        let answer = answers.count > 1 ? answers.removeFirst() : answers.first ?? [:]
+        checks += 1
+        return answer.filter { bundleIDs.contains($0.key) }
+    }
+}
+
+@MainActor
 final class FakeModules: ModuleStore {
     var values: [String: Any]
     var failsReads = false
