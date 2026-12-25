@@ -12,14 +12,10 @@ public enum SwitchProblem: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case let .notApplied(apps):
-            apps.count == 1
-                ? "The menu bar still shows \(apps[0]), though its switch is off. Try again, or turn it on and off in "
-                + "System Settings > Menu Bar."
-                : "The menu bar still shows \(apps.formatted()), though their switches are off. Try again, or turn "
-                + "them on and off in System Settings > Menu Bar."
+            "\(apps.formatted()) \(apps.count == 1 ? "is" : "are") still in the menu bar. "
+                + "Try again, or toggle \(apps.count == 1 ? "it" : "them") in System Settings > Menu Bar."
         case let .notVerified(apps):
-            "Accessibility couldn't tell whether the menu bar hid \(apps.formatted()). Try again, or look for "
-                + (apps.count == 1 ? "its icon." : "their icons.")
+            "Couldn’t check if \(apps.formatted()) hid. Try again, or check the menu bar."
         case .noAccess: "No access to the Control Center folder, so apps can't be hidden or shown."
         case .unreadable: "The menu bar switches of macOS can't be read, so apps can't be hidden or shown."
         case .writeFailed: "macOS didn't save the change to the menu bar switches."

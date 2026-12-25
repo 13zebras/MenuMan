@@ -8,8 +8,9 @@ extension MenuBarSwitches {
     /// Takes in the switches as read: the icon of an app whose switch went off must leave the menu bar.
     func noteSwitches(_ isAllowed: [String: Bool]) {
         guard icons != nil else { return }
-        // Apple's items aren't apps with an icon of their own.
-        let off = Set(isAllowed.filter { !$0.value && !$0.key.hasPrefix("com.apple.") }.keys)
+        let off = Set(isAllowed.filter { id, allowed in
+            !allowed && (!id.hasPrefix("com.apple.") || AppleItem.needsRecord(id))
+        }.keys)
         toLeave = toLeave.filter { off.contains($0.key) }
         for id in off.subtracting(knownOff) {
             queueIcon(id)
@@ -69,6 +70,8 @@ extension MenuBarSwitches {
     }
 
     static func name(_ bundleID: String) -> String {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map(MenuBarApps.displayName) ?? bundleID
+        AppleItem.with(id: bundleID)?.name
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map(MenuBarApps.displayName)
+            ?? bundleID
     }
 }

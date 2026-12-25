@@ -67,6 +67,16 @@ final class IconCheckTests {
     }
 
     @Test
+    func `an off switch for Spotlight warns by name if its icon stays`() async throws {
+        let spotlight = AppleItem.spotlight
+        let switches = launch(FakeIcons([spotlight: true]))
+        switches.move(spotlight, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(try TrackedApps(data: store.data).isAllowed[spotlight] == false)
+        #expect(switches.problem == .notApplied(["Spotlight"]))
+    }
+
+    @Test
     func `showing the app again ends the problem`() async {
         let switches = await hideCaffeine(FakeIcons([caffeine: true]))
         switches.move(caffeine, to: .visible)
