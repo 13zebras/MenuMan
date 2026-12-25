@@ -33,7 +33,8 @@ public final class MenuBarSwitches {
 
     /// A background refresh can fix the switches without retrying a toggle that rolled back.
     public var problem: SwitchProblem? {
-        switchProblem ?? (iconsStayed.isEmpty ? nil : .notApplied(iconsStayed.sorted().map(Self.name)))
+        switchProblem ?? (!iconsStayed.isEmpty ? .notApplied(iconsStayed.sorted().map(Self.name))
+            : !iconsUnknown.isEmpty ? .notVerified(iconsUnknown.sorted().map(Self.name)) : nil)
     }
 
     /// A problem that makes what MenuMan knows of the switches unreliable.
@@ -41,10 +42,13 @@ public final class MenuBarSwitches {
 
     /// The apps whose icon stayed in the menu bar after their switch went off.
     var iconsStayed: Set<String> = []
+    /// The apps whose icon Accessibility couldn't read by the deadline, after their switch went off.
+    var iconsUnknown: Set<String> = []
     /// The apps whose switch was off at the last read. An icon is checked when its switch goes off.
     @ObservationIgnored var knownOff: Set<String> = []
-    /// The icons still to leave the menu bar, each by when.
-    @ObservationIgnored var toLeave: [String: ContinuousClock.Instant] = [:]
+    /// The icons still to leave the menu bar, each by when. A new turn replaces a check, whose read is then too old.
+    @ObservationIgnored var toLeave: [String: (deadline: ContinuousClock.Instant, turn: Int)] = [:]
+    @ObservationIgnored var iconTurn = 0
     @ObservationIgnored var iconCheck: Task<Void, Never>?
     /// How often the icons are read, and how long one may take to leave.
     @ObservationIgnored var iconTiming = (every: Duration.milliseconds(500), limit: Duration.milliseconds(2500))

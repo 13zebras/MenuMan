@@ -10,46 +10,57 @@ extension MenuBarSwitches {
         guard icons != nil else { return }
         // Apple's items aren't apps with an icon of their own.
         let off = Set(isAllowed.filter { !$0.value && !$0.key.hasPrefix("com.apple.") }.keys)
-        let deadline = now() + iconTiming.limit
         toLeave = toLeave.filter { off.contains($0.key) }
         for id in off.subtracting(knownOff) {
-            toLeave[id] = deadline
+            queueIcon(id)
         }
         knownOff = off
         if !iconsStayed.isSubset(of: off) { iconsStayed.formIntersection(off) }
+        if !iconsUnknown.isSubset(of: off) { iconsUnknown.formIntersection(off) }
         checkIcons()
     }
 
-    /// Checks the icons that stayed once more.
+    /// Checks once more the icons that stayed, or couldn't be read. Their warning stays until a read tells.
     func recheckIcons() {
-        let deadline = now() + iconTiming.limit
-        for id in iconsStayed {
-            toLeave[id] = deadline
+        for id in iconsStayed.union(iconsUnknown) {
+            queueIcon(id)
         }
-        iconsStayed = []
         checkIcons()
+    }
+
+    private func queueIcon(_ id: String) {
+        iconTurn += 1
+        toLeave[id] = (now() + iconTiming.limit, iconTurn)
     }
 
     private func checkIcons() {
         guard let icons, iconCheck == nil, !toLeave.isEmpty else { return }
         iconCheck = Task { [weak self, iconTiming] in
             while await (try? Task.sleep(for: iconTiming.every)) != nil, let self, !toLeave.isEmpty {
-                let ids = Set(toLeave.keys)
-                let shown = await icons.iconsShown(of: ids)
-                // After the read, so that the time it took counts.
-                let time = now()
-                for id in ids {
-                    // It may have been switched on in the meantime.
-                    guard let deadline = toLeave[id] else { continue }
-                    if shown[id] == false {
+                // One at a time, so that each read has its own time, and a slow one leaves the others' as they are.
+                for id in toLeave.keys.sorted() {
+                    guard let queued = toLeave[id] else { continue }
+                    // Before the read: only one that starts after the deadline tells what the icon did by then.
+                    let start = now()
+                    let shown = await icons.iconsShown(of: [id])[id]
+                    // Switched on, or switched off again, during the read.
+                    guard toLeave[id]?.turn == queued.turn else { continue }
+                    if shown == false {
                         toLeave[id] = nil
-                    } else if time >= deadline {
+                        iconsStayed.remove(id)
+                        iconsUnknown.remove(id)
+                    } else if start >= queued.deadline {
                         toLeave[id] = nil
-                        // An icon that Accessibility couldn't read to the end gives no reason to warn.
-                        guard shown[id] == true else { continue }
-                        iconsStayed.insert(id)
                         let app = LogDetail.text([id])
-                        log.error("Icon still shown after its switch went off: \(app, privacy: .public)")
+                        if shown == true {
+                            iconsStayed.insert(id)
+                            iconsUnknown.remove(id)
+                            log.error("Icon still shown after its switch went off: \(app, privacy: .public)")
+                        } else if !iconsStayed.contains(id) {
+                            // An icon seen before stays the stronger news.
+                            iconsUnknown.insert(id)
+                            log.error("Icon unreadable after its switch went off: \(app, privacy: .public)")
+                        }
                     }
                 }
             }

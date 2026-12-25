@@ -74,8 +74,68 @@ final class IconCheckTests {
     }
 
     @Test
-    func `an icon that Accessibility can't read to the end is no problem`() async {
+    func `an icon that Accessibility can't read to the end is a problem of its own`() async {
         let switches = await hideCaffeine(FakeIcons([:]))
+        #expect(switches.problem == .notVerified([MenuBarSwitches.name(caffeine)]))
+        switches.move(caffeine, to: .visible)
+        #expect(switches.problem == nil)
+    }
+
+    @Test
+    func `trying again keeps the warning until a read tells`() async {
+        let icons = FakeIcons([caffeine: true])
+        let switches = await hideCaffeine(icons)
+        let stayed = SwitchProblem.notApplied([MenuBarSwitches.name(caffeine)])
+        icons.answers = [[:]]
+        switches.retry()
+        #expect(switches.problem == stayed)
+        await switches.iconCheck?.value
+        #expect(switches.problem == stayed)
+    }
+
+    @Test
+    func `an Always Hidden app turned on elsewhere is checked again when MenuMan turns it off`() async throws {
+        let icons = FakeIcons([caffeine: false])
+        let switches = launch(icons)
+        switches.move(caffeine, to: .alwaysHidden)
+        await switches.iconCheck?.value
+        #expect(icons.checks == 1)
+        store.changeOutside(fixture())
+        #expect(try text(store.data) == text(fixture(caffeine: false)))
+        await switches.iconCheck?.value
+        #expect(icons.checks == 2)
+    }
+
+    @Test
+    func `a read from before the app was hidden again doesn't count`() async throws {
+        let icons = FakeIcons([caffeine: false])
+        icons.holds = true
+        let switches = launch(icons)
+        switches.move(caffeine, to: .hidden)
+        while icons.checks == 0 {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        switches.move(caffeine, to: .visible)
+        switches.move(caffeine, to: .hidden)
+        icons.holds = false
+        icons.answers = [[caffeine: true]]
+        icons.resume()
+        await switches.iconCheck?.value
+        #expect(switches.iconsStayed == [caffeine])
+    }
+
+    @Test
+    func `a slow read of another app doesn't make an early sighting count`() async throws {
+        let slow = "org.example.slow"
+        store.data = try tracked([caffeine, slow])
+        let icons = FakeIcons([caffeine: true], [:], [caffeine: false], [slow: false])
+        let switches = launch(icons)
+        icons.afterCheck = { [unowned self, unowned icons] in
+            time += icons.checks == 2 ? .seconds(3) : .milliseconds(100)
+        }
+        switches.setLists(hidden: [caffeine, slow], alwaysHidden: [])
+        await switches.iconCheck?.value
+        #expect(icons.checks == 4)
         #expect(switches.problem == nil)
     }
 

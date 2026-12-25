@@ -50,10 +50,11 @@ extension MenuBarSwitches {
         writeFailed = false
         do {
             let (apps, before) = try edited(by: change)
+            // Also before a write: an app switched on elsewhere that the write turns off again is a new switch-off.
+            noteSwitches(before)
             isAllowed = before
             let wanted = apps.isAllowed
             guard wanted != before else {
-                noteSwitches(before)
                 forgetRestored(before)
                 listsWin = false
                 updateProblem = nil

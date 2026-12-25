@@ -160,6 +160,9 @@ final class FakeIcons: IconCheck {
     private(set) var checks = 0
     /// Runs after each check, as the time that it takes.
     var afterCheck: () -> Void = {}
+    /// While true, each check waits for `resume()` before it answers what it read at its start.
+    var holds = false
+    private var held: CheckedContinuation<Void, Never>?
 
     init(_ answers: [String: Bool]...) {
         self.answers = answers
@@ -168,8 +171,14 @@ final class FakeIcons: IconCheck {
     func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool] {
         let answer = answers.count > 1 ? answers.removeFirst() : answers.first ?? [:]
         checks += 1
+        if holds { await withCheckedContinuation { held = $0 } }
         afterCheck()
         return answer.filter { bundleIDs.contains($0.key) }
+    }
+
+    func resume() {
+        held?.resume()
+        held = nil
     }
 }
 
