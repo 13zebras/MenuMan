@@ -1,12 +1,14 @@
 import MenuManCore
 import SwiftUI
 
-/// Shows which permissions are missing, and how to give them. The steps for macOS 27.3 follow its screens. Those for
-/// 27.2 follow the texts in its System Settings, which can't limit Full Disk Access to a folder.
+/// Shows which permissions are missing, and how to give them. The steps follow the screens of macOS 27.3, and the texts
+/// in the System Settings of 27.2 and 27.3.
+///
+/// macOS 27.3 can limit Full Disk Access to a folder, with Choose Folders. That isn't enough: with only that grant,
+/// macOS 27.3.1 still refuses to let MenuMan read the Control Center folder (13Z-1027).
 struct SetupView: View {
     let permissions: Permissions
 
-    private static let folder = URL.libraryDirectory.appending(path: "Group Containers/group.com.apple.controlcenter")
     private static let appFolder = (Bundle.main.bundleURL.deletingLastPathComponent().path as NSString)
         .abbreviatingWithTildeInPath
 
@@ -27,7 +29,8 @@ struct SetupView: View {
             }
             PermissionBox(
                 title: "Control Center folder",
-                reason: "Lets \(name) hide and show menu bar icons. macOS keeps the switches for them in this folder.",
+                reason: "Lets \(name) hide and show menu bar icons. macOS keeps the switches for them in this folder, "
+                    + "and opens it only to apps with Full Disk Access, which covers all files.",
                 isGranted: !missing.contains(.controlCenterFolder),
             ) {
                 folderSteps
@@ -83,26 +86,15 @@ struct SetupView: View {
         if #available(macOS 27.3, *) {
             Step(4) {
                 Text("""
-                Click **Choose Folders**. Don't click **Bypass System Protections**, which gives access to all files.
+                Click **Bypass System Protections**. **Choose Folders** isn't enough: macOS then still blocks this \
+                folder.
                 """)
             }
             Step(5) {
-                Button("Copy the Folder's Path") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Self.folder.path, forType: .string)
-                }
+                Text("Click each **OK**, and then **Turn On Full Disk Access**. Enter your Mac's password.")
             }
-            Step(6) {
-                Text("Click **+** under **No Protected Folders**. Press Command-Shift-G, Command-V, and Return.")
-            }
-            Step(7) { Text("Click **Continue**, and then **Allow**. Enter your Mac's password.") }
         } else {
-            Step(4) {
-                Text("""
-                Enter your Mac's password. This version of macOS gives access to all files. macOS 27.3 can limit it to \
-                the one folder.
-                """)
-            }
+            Step(4) { Text("Enter your Mac's password.") }
         }
         Text("If macOS asks to quit \(name), click **Quit & Reopen**.")
     }

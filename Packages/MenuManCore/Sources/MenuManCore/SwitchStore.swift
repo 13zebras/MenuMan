@@ -3,7 +3,7 @@ import Foundation
 /// Where the switches are kept. Tests use one in memory.
 @MainActor
 public protocol SwitchStore {
-    /// Whether the folder grant is given. Never asks for it.
+    /// Whether MenuMan has access to the folder. Never asks for it.
     var hasAccess: Bool { get }
     func read() throws -> Data
     func write(_ data: Data) throws
@@ -28,8 +28,8 @@ public final class ControlCenterStore: SwitchStore {
         domain = folder.appending(path: "group.com.apple.controlcenter").path as CFString
     }
 
-    /// Without the grant, macOS refuses to list the folder, and doesn't ask. Access to the settings file alone is not
-    /// enough.
+    /// Without Full Disk Access, macOS refuses to list the folder, and doesn't ask. Access to the settings file
+    /// alone, or to the folder through Choose Folders, is not enough.
     public var hasAccess: Bool {
         (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil
     }
@@ -68,10 +68,10 @@ public final class ControlCenterStore: SwitchStore {
         observed = nil
     }
 
-    /// CFPreferences reports success without the folder grant, while the menu bar ignores the change.
+    /// CFPreferences reports success without access to the folder, while the menu bar ignores the change.
     private func checkAccess() throws {
         guard hasAccess else {
-            // An observer from before the grant, or from before it was taken away, may never hear anything.
+            // An observer from before access was given, or from before it was taken away, may never hear anything.
             stopWatching()
             throw SwitchProblem.noAccess
         }

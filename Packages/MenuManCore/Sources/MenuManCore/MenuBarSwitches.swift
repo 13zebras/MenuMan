@@ -206,7 +206,7 @@ extension MenuBarSwitches {
         if sorted == nil { sorted = Set(bundleIDs) }
     }
 
-    /// Applies the lists and watches for outside changes after launch, wake, or a new folder grant.
+    /// Applies the lists and watches for outside changes after launch, wake, or new access to the folder.
     public func applyLists() {
         store.watch { [weak self] in self?.switchesChanged() }
         update { apps in try applyVisibility(in: &apps) }

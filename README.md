@@ -29,7 +29,7 @@ It is built for one person's own use.
 MenuMan asks for two permissions on first launch, with the steps for each:
 
 - **Accessibility**, to list the menu bar apps.
-- **The Control Center folder** (`~/Library/Group Containers/group.com.apple.controlcenter`), through Privacy & Security > Full Disk Access > Choose Folders, to flip the switches. MenuMan also changes Control Center's own settings for the items above.
+- **Full Disk Access**, to flip the switches, which macOS keeps in the Control Center folder (`~/Library/Group Containers/group.com.apple.controlcenter`). This gives access to all files. On macOS 27.3, click Bypass System Protections: Choose Folders isn't enough, because macOS then still blocks the folder. MenuMan also changes Control Center's own settings for the items above.
 
 ## Building
 
