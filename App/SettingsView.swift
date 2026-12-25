@@ -278,9 +278,10 @@ private struct ScreenHeightReader: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(read), name: NSWindow.didMoveNotification, object: window,
-            )
+            // A move that also changes the size posts only the second one.
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(read), name: name, object: window)
+            }
             read()
         }
 
