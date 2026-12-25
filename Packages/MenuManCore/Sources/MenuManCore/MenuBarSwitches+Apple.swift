@@ -41,9 +41,15 @@ extension MenuBarSwitches {
             do {
                 if listed.contains(item.id) {
                     try hide(module, of: item.id, in: modules)
-                } else if let old = moduleValues[item.id] {
-                    try modules.set(old.first, for: module)
-                    moduleValues[item.id] = nil
+                } else {
+                    if let old = moduleValues[item.id] {
+                        // The user's own change since then stays.
+                        if try !isOutsideChange(modules.setting(of: module), of: item.id) {
+                            try set(old.first, for: module, of: item.id, in: modules)
+                        }
+                        moduleValues[item.id] = nil
+                    }
+                    knownModules[item.id] = nil
                 }
             } catch {
                 done = false
@@ -53,19 +59,61 @@ extension MenuBarSwitches {
     }
 
     private func hide(_ module: String, of id: String, in modules: any ModuleStore) throws {
-        let current = try modules.value(of: module)
+        let current = try modules.setting(of: module)
         let wanted = temporarilyShown(id) ? ModuleValue.shown : ModuleValue.hidden
-        guard current as? Int != wanted else { return }
-        if moduleValues[id] == nil {
-            moduleValues[id] = current.map { [$0] } ?? []
+        let isWanted = current.first as? Int == wanted
+        let old = moduleValues[id]
+        // The user's own change is now what a quit puts back.
+        if isOutsideChange(current, of: id) || (old == nil && !isWanted) {
+            moduleValues[id] = current
             // Save before the setting changes, so a crash can't lose the original value.
             guard defaults.synchronize() else {
-                moduleValues[id] = nil
+                moduleValues[id] = old
                 throw SwitchProblem.writeFailed
             }
         }
-        // shortcut: a change in System Settings is undone at the next update, since nothing watches these
-        // settings. Watch them if the user changes them while MenuMan runs.
-        try modules.set(wanted, for: module)
+        if isWanted {
+            knownModules[id] = current
+        } else {
+            try set(wanted, for: module, of: id, in: modules)
+        }
+    }
+
+    private func set(_ value: Any?, for module: String, of id: String, in modules: any ModuleStore) throws {
+        // Also after a write that failed: what it left behind is no outside change.
+        defer { knownModules[id] = try? modules.setting(of: module) }
+        try modules.set(value, for: module)
+    }
+
+    private func isOutsideChange(_ current: [Any], of id: String) -> Bool {
+        knownModules[id].map { $0 as NSArray != current as NSArray } ?? false
+    }
+
+    /// Does for the modules what `takeOutsideChanges` does for the switches. `applyModules` must follow.
+    /// - Returns: Whether something else changed a module's setting.
+    func takeOutsideModuleChanges() -> Bool {
+        guard let modules else { return false }
+        var isChanged = false
+        for (id, known) in knownModules {
+            guard let module = AppleItem.with(id: id)?.module, let current = try? modules.setting(of: module),
+                  isOutsideChange(current, of: id) else { continue }
+            isChanged = true
+            switch (ModuleValue.hides(known.first), ModuleValue.hides(current.first)) {
+            case (true, false):
+                if !temporarilyShown(id) { hidden.removeAll { $0 == id } }
+            case (false, true):
+                if picked == id { clearPick() }
+                if matches[id] != nil { dismissed.insert(id) }
+            default: break
+            }
+        }
+        return isChanged
+    }
+}
+
+private extension ModuleStore {
+    /// As `moduleValues` keeps it: empty if there is none.
+    func setting(of module: String) throws -> [Any] {
+        try value(of: module).map { [$0] } ?? []
     }
 }

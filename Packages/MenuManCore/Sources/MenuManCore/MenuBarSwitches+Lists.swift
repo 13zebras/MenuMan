@@ -23,8 +23,10 @@ public extension MenuBarSwitches {
     func pause() {
         endPick()
         store.stopWatching()
+        modules?.stopWatching()
         // What changes during the sleep is no decision of the user.
         listsWin = true
+        knownModules = [:]
     }
 
     func group(of bundleID: String) -> Group {
