@@ -9,7 +9,7 @@ public final class MenuBarSwitches {
     /// Whether each app's switch is on, by bundle ID. Holds every app that macOS tracks.
     public internal(set) var isAllowed: [String: Bool] = [:]
     /// Bundle IDs, in the order of the hidden bar.
-    public private(set) var hidden: [String] {
+    public internal(set) var hidden: [String] {
         didSet {
             guard hidden != oldValue else { return }
             defaults.set(hidden, forKey: Keys.hidden)
@@ -105,6 +105,10 @@ public final class MenuBarSwitches {
     @ObservationIgnored var moduleValues: [String: [Any]] {
         didSet { defaults.set(moduleValues, forKey: Keys.moduleValues) }
     }
+
+    /// Each listed module's setting as MenuMan last left it. Another one is an outside change. Not known after a
+    /// launch or a sleep: the lists win then.
+    @ObservationIgnored var knownModules: [String: [Any]] = [:]
 
     @ObservationIgnored let store: any SwitchStore
     /// Nil if Control Center's modules can't be hidden, as in most tests.
@@ -209,6 +213,7 @@ extension MenuBarSwitches {
     /// Applies the lists and watches for outside changes after launch, wake, or a new folder grant.
     public func applyLists() {
         store.watch { [weak self] in self?.switchesChanged() }
+        modules?.watch { [weak self] in self?.switchesChanged() }
         update { apps in try applyVisibility(in: &apps) }
         applyModules()
         // Something else may have changed a switch during the update.
@@ -225,6 +230,7 @@ extension MenuBarSwitches {
         picked = nil
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
+        modules?.stopWatching()
         toTurnOff = toTurnOff.filter { group(of: $0) != .visible }
         var restored = true
         if !toTurnOn.isEmpty || !toTurnOff.isEmpty || !added.isEmpty {
@@ -244,9 +250,11 @@ extension MenuBarSwitches {
         return updateProblem == nil
     }
 
+    /// Takes in what something else did to the switches and the modules, and applies the lists to the rest.
     func switchesChanged() {
+        let modulesChanged = takeOutsideModuleChanges()
         // Most likely MenuMan's own change. Trying again after a write that had no effect would never end.
-        if updateProblem == nil || updateProblem == .writeFailed,
+        if !modulesChanged, updateProblem == nil || updateProblem == .writeFailed,
            let current = try? TrackedApps(data: store.read()).isAllowed, current == (listsWin ? stuck : isAllowed)
         { return }
         update { apps in

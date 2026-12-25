@@ -81,17 +81,26 @@ public protocol ModuleStore {
     func value(of module: String) throws -> Any?
     /// Nil removes the setting. Throws unless the setting then has that value.
     func set(_ value: Any?, for module: String) throws
+    /// Calls `onChange` after each change, MenuMan's own included. Does nothing if it's already watching.
+    func watch(onChange: @escaping @MainActor () -> Void)
+    func stopWatching()
 }
 
 /// Control Center's values for a module that always shows in the menu bar, and for one that never does.
 enum ModuleValue {
     static let shown = 18
     static let hidden = 8
+
+    /// Whether a setting keeps the module out of the menu bar. Nil if there is none, or not one of macOS's.
+    static func hides(_ value: Any?) -> Bool? {
+        (value as? Int).map { $0 & hidden != 0 }
+    }
 }
 
 /// Control Center notices a change at once. It keeps one set of these settings for each Mac.
 public final class ControlCenterModules: ModuleStore {
     private let domain = AppleItem.controlCenter as CFString
+    private var observer: ModuleObserver?
 
     public init() {}
 
@@ -109,5 +118,44 @@ public final class ControlCenterModules: ModuleStore {
             kCFPreferencesCurrentHost,
         )
         guard try self.value(of: module) as? NSObject == value as? NSObject else { throw SwitchProblem.writeFailed }
+    }
+
+    public func watch(onChange: @escaping @MainActor () -> Void) {
+        guard observer == nil else { return }
+        observer = ModuleObserver(domain: AppleItem.controlCenter) { [weak self] in
+            Task { @MainActor in
+                // It may have stopped watching in the meantime.
+                if self?.observer != nil { onChange() }
+            }
+        }
+    }
+
+    public func stopWatching() {
+        observer = nil
+    }
+}
+
+/// Hears of a change by any process within milliseconds, also of the settings for this Mac only.
+private final class ModuleObserver: NSObject {
+    private let settings: UserDefaults?
+    private let keys = AppleItem.all.compactMap(\.module)
+    private let onChange: @Sendable () -> Void
+
+    init(domain: String, onChange: @escaping @Sendable () -> Void) {
+        settings = UserDefaults(suiteName: domain)
+        self.onChange = onChange
+        super.init()
+        for key in keys { settings?.addObserver(self, forKeyPath: key, context: nil) }
+    }
+
+    deinit {
+        for key in keys { settings?.removeObserver(self, forKeyPath: key) }
+    }
+
+    // swiftlint:disable:next block_based_kvo
+    override func observeValue(
+        forKeyPath _: String?, of _: Any?, change _: [NSKeyValueChangeKey: Any]?, context _: UnsafeMutableRawPointer?,
+    ) {
+        onChange()
     }
 }

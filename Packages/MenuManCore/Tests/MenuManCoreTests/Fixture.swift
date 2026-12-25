@@ -160,9 +160,25 @@ final class FakeModules: ModuleStore {
     var failsWrites = false
     /// Only the next write fails.
     var failsNextWrite = false
+    private(set) var writes = 0
+    private(set) var onChange: (() -> Void)?
 
     init(_ values: [String: Any] = [:]) {
         self.values = values
+    }
+
+    func watch(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+    }
+
+    func stopWatching() {
+        onChange = nil
+    }
+
+    /// As System Settings, or another app, would. The real one also reports MenuMan's own changes, once it is done.
+    func changeOutside(_ module: String, to value: Any?) {
+        values[module] = value
+        for _ in 1 ... 2 { onChange?() }
     }
 
     func value(of module: String) throws -> Any? {
@@ -174,6 +190,7 @@ final class FakeModules: ModuleStore {
         let fails = failsWrites || failsNextWrite
         failsNextWrite = false
         if fails { throw SwitchProblem.writeFailed }
+        writes += 1
         values[module] = value
     }
 }

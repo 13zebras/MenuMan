@@ -68,20 +68,21 @@ final class AppleItemTests: XCTestCase {
     /// - Parameter closing: What closes the bar. Normally, only a pick that opened something.
     @MainActor
     private func launchMenuMan(
-        hiding ids: String...,
+        hiding ids: String..., alwaysHiding alwaysHidden: [String] = [],
         closing: String = "<key>pick</key><true/><key>clickElsewhere</key><false/>",
     ) -> XCUIApplication {
         // Runs before the blocks that put the settings back, which were added earlier.
         addTeardownBlock { @MainActor in try self.clearNotes() }
-        return launch(hiding: ids, closing: closing)
+        return launch(hiding: ids, alwaysHiding: alwaysHidden, closing: closing)
     }
 
     @MainActor
-    private func launch(hiding ids: [String], closing: String) -> XCUIApplication {
+    private func launch(hiding ids: [String], alwaysHiding: [String] = [], closing: String) -> XCUIApplication {
         let app = XCUIApplication()
+        let list = { (ids: [String]) in "(\(ids.map { "\"\($0)\"" }.joined(separator: ",")))" }
         app.launchArguments = [
             "-startAtLoginWasSetUp", "YES",
-            "-hiddenApps", "(\(ids.map { "\"\($0)\"" }.joined(separator: ",")))", "-alwaysHiddenApps", "()",
+            "-hiddenApps", list(ids), "-alwaysHiddenApps", list(alwaysHiding),
             "-hiddenBarClosing", "<dict>\(closing)<key>timer</key><false/></dict>",
         ]
         app.launch()
@@ -180,6 +181,30 @@ final class AppleItemTests: XCTestCase {
         quit(app)
         XCTAssertNil(try sound.value())
         XCTAssertEqual(try user.value(), 24 as NSNumber)
+    }
+
+    /// Only macOS shows whether it reports a change of these settings by another process, as this one is.
+    @MainActor
+    func testModulesTurnedOnElsewhere() throws {
+        let sound = Setting(key: "Sound"), user = Setting(key: "UserSwitcher")
+        try sound.set(16 as NSNumber, during: self)
+        try user.set(2 as NSNumber, during: self)
+        let soundID = "com.apple.menuextra.sound", userID = "com.apple.menuextra.user"
+        let app = launchMenuMan(hiding: soundID, alwaysHiding: [userID])
+        defer { app.terminate() }
+        XCTAssertEqual(try sound.value(), 8 as NSNumber)
+        XCTAssertEqual(try user.value(), 8 as NSNumber)
+
+        try sound.set(18 as NSNumber)
+        // Not `set`, which checks the value: MenuMan may have changed it by then.
+        try? user.set(18 as NSNumber)
+        XCTAssertTrue(menuBar.statusItems[soundID].waitForExistence(timeout: 5), "A Hidden module becomes visible")
+        XCTAssertTrue(menuBar.statusItems[userID].waitForNonExistence(timeout: 2), "An Always Hidden one hides again")
+        XCTAssertEqual(try sound.value(), 18 as NSNumber)
+        XCTAssertEqual(try user.value(), 8 as NSNumber)
+        quit(app)
+        XCTAssertEqual(try sound.value(), 18 as NSNumber)
+        XCTAssertEqual(try user.value(), 18 as NSNumber, "Quitting puts back what was set last")
     }
 
     @MainActor
