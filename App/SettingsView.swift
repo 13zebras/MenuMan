@@ -12,6 +12,8 @@ struct SettingsView: View {
     let exportSettings: () -> Void
     let importSettings: () -> Void
     @Environment(\.appearsActive) private var appearsActive
+    /// Of the screen with this window's title bar. Until the window is on a screen, it is that of the screen in use.
+    @State private var screenHeight = NSScreen.main?.frame.height ?? 900
 
     /// Three columns that each fit the longest name of a setting with its switch, and the space between and around
     /// them.
@@ -20,7 +22,7 @@ struct SettingsView: View {
     /// The window grows with the lists up to three quarters of the screen. Past that, each list scrolls.
     private var maxHeight: CGFloat {
         let titleBar = NSWindow.frameRect(forContentRect: .zero, styleMask: .titled).height
-        return (NSScreen.main?.frame.height ?? 900) * 0.75 - titleBar
+        return screenHeight * 0.75 - titleBar
     }
 
     var body: some View {
@@ -42,6 +44,7 @@ struct SettingsView: View {
         .frame(width: Self.width)
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
+        .background(ScreenHeightReader(height: $screenHeight))
         // After a visit to System Settings, and each time this window opens.
         .onChange(of: appearsActive, initial: true) {
             guard appearsActive else { return }
@@ -241,6 +244,54 @@ struct SettingsView: View {
         loginItem.setOn(isOn)
         // Only System Settings can turn it on then.
         if isOn, loginItem.needsApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+}
+
+/// Keeps the height of the screen that has the title bar of its window.
+///
+/// `NSScreen.main` is the screen of the window that has the keyboard, which can be another app's. `NSWindow.screen` is
+/// the one with most of the window. A new height can change that, so between two screens, one above the other, the
+/// window would grow and shrink without end. The title bar stays where it is.
+private struct ScreenHeightReader: NSViewRepresentable {
+    @Binding var height: CGFloat
+
+    func makeNSView(context _: Context) -> ReaderView {
+        ReaderView { height = $0 }
+    }
+
+    func updateNSView(_: ReaderView, context _: Context) {}
+
+    final class ReaderView: NSView {
+        private let onChange: (CGFloat) -> Void
+
+        init(onChange: @escaping (CGFloat) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(read), name: NSApplication.didChangeScreenParametersNotification, object: nil,
+            )
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError("Not used") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            // A move that also changes the size posts only the second one.
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(read), name: name, object: window)
+            }
+            read()
+        }
+
+        @objc private func read() {
+            guard let frame = window?.frame else { return }
+            let titleBar = NSPoint(x: frame.midX, y: frame.maxY)
+            guard let screen = NSScreen.screens.first(where: { NSMouseInRect(titleBar, $0.frame, false) })
+            else { return }
+            onChange(screen.frame.height)
+        }
     }
 }
 
