@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Deep dark midnight-navy background gradient -->
+    <radialGradient id="bg" cx="50%" cy="42%" r="72%">
+      <stop offset="0%" stop-color="#152033"/>
+      <stop offset="55%" stop-color="#0C1320"/>
+      <stop offset="100%" stop-color="#070B13"/>
+    </radialGradient>
+
+    <!-- Subtle backing plate gradient -->
+    <linearGradient id="backing" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2D3C54" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#1A2436" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#131B2A" stop-opacity="0.60"/>
+    </linearGradient>
+
+    <!-- Frosted glass capsule fill -->
+    <linearGradient id="glassFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7B93B8" stop-opacity="0.34"/>
+      <stop offset="45%" stop-color="#2B3A52" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#182233" stop-opacity="0.58"/>
+    </linearGradient>
+
+    <!-- Glass top specular highlight -->
+    <linearGradient id="glassRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.68"/>
+      <stop offset="30%" stop-color="#B8D4F8" stop-opacity="0.22"/>
+      <stop offset="70%" stop-color="#8FA9CE" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#DCEAFF" stop-opacity="0.46"/>
+    </linearGradient>
+
+    <!-- Diagonal glass sheen -->
+    <linearGradient id="sheen" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Chevron gradient -->
+    <linearGradient id="chevronGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8BF4FF"/>
+      <stop offset="50%" stop-color="#28C8FF"/>
+      <stop offset="100%" stop-color="#148CFF"/>
+    </linearGradient>
+
+    <!-- Icon 1: Cyan orb -->
+    <radialGradient id="cyanGrad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#A8F7FF"/>
+      <stop offset="45%" stop-color="#29C7FF"/>
+      <stop offset="100%" stop-color="#0B74C9"/>
+    </radialGradient>
+
+    <!-- Icon 2: Coral rounded square -->
+    <linearGradient id="coralGrad" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#FF9BA8"/>
+      <stop offset="48%" stop-color="#FF4F6B"/>
+      <stop offset="100%" stop-color="#C82246"/>
+    </linearGradient>
+
+    <!-- Icon 3: Amber diamond -->
+    <linearGradient id="amberGrad" x1="0.2" y1="0.1" x2="0.85" y2="0.9">
+      <stop offset="0%" stop-color="#FFF0A0"/>
+      <stop offset="45%" stop-color="#FFB82E"/>
+      <stop offset="100%" stop-color="#D96E00"/>
+    </linearGradient>
+
+    <!-- Icon 4: Violet hexagon -->
+    <linearGradient id="violetGrad" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#DF9EFF"/>
+      <stop offset="48%" stop-color="#9B4DFF"/>
+      <stop offset="100%" stop-color="#5D1EC2"/>
+    </linearGradient>
+
+    <!-- Tight contact shadow under glass bars -->
+    <filter id="barShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#02050B" flood-opacity="0.65"/>
+    </filter>
+
+    <!-- Soft colored icon glows -->
+    <filter id="glowCyan" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="14" flood-color="#28C8FF" flood-opacity="0.65"/>
+    </filter>
+    <filter id="glowCoral" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="14" flood-color="#FF4F6B" flood-opacity="0.60"/>
+    </filter>
+    <filter id="glowAmber" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="14" flood-color="#FFB82E" flood-opacity="0.60"/>
+    </filter>
+    <filter id="glowViolet" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="4" stdDeviation="14" flood-color="#9B4DFF" flood-opacity="0.65"/>
+    </filter>
+    <filter id="glowWhite" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#B9E3FF" flood-opacity="0.55"/>
+    </filter>
+
+    <!-- Clip paths for inner glass sheen -->
+    <clipPath id="topBarClip">
+      <rect x="122" y="196" width="780" height="278" rx="139"/>
+    </clipPath>
+    <clipPath id="bottomBarClip">
+      <rect x="122" y="550" width="780" height="278" rx="139"/>
+    </clipPath>
+  </defs>
+
+  <!-- Full-bleed dark square background -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- Subtle dark glass backing plate linking both bars -->
+  <rect x="172" y="156" width="680" height="712" rx="146" fill="url(#backing)" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="3" filter="url(#barShadow)"/>
+
+  <!-- ==================== TOP MENU BAR ==================== -->
+  <g filter="url(#barShadow)">
+    <rect x="122" y="196" width="780" height="278" rx="139" fill="url(#glassFill)" stroke="url(#glassRim)" stroke-width="5"/>
+  </g>
+  <!-- Top bar inner sheen & inner bevel -->
+  <g clip-path="url(#topBarClip)">
+    <polygon points="100,190 560,190 360,480 100,480" fill="url(#sheen)"/>
+    <rect x="132" y="206" width="760" height="258" rx="129" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2.5"/>
+  </g>
+
+  <!-- Glowing cyan chevron (MenuMan toggle) -->
+  <g filter="url(#glowCyan)">
+    <path d="M 262 260 L 340 335 L 262 410" fill="none" stroke="url(#chevronGrad)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 262 260 L 340 335 L 262 410" fill="none" stroke="#D8FBFF" stroke-opacity="0.65" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Top-right macOS menu bar status glyphs (Wi-Fi, Battery, Toggle) -->
+  <g filter="url(#glowWhite)" stroke="#E3F2FF" fill="#E3F2FF" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Wi-Fi -->
+    <g transform="translate(570, 310)">
+      <path d="M 0 18 A 40 40 0 0 1 56 18" fill="none" stroke-width="7.5"/>
+      <path d="M 10 30 A 26 26 0 0 1 46 30" fill="none" stroke-width="7.5"/>
+      <circle cx="28" cy="43" r="5.5" stroke="none"/>
+    </g>
+    <!-- Battery -->
+    <g transform="translate(662, 315)">
+      <rect x="0" y="2" width="58" height="34" rx="8" fill="none" stroke-width="6"/>
+      <rect x="8" y="10" width="38" height="18" rx="3.5" stroke="none"/>
+      <rect x="63" y="12" width="6" height="14" rx="2.5" stroke="none"/>
+    </g>
+    <!-- Control Center toggle pill -->
+    <g transform="translate(756, 315)">
+      <rect x="0" y="2" width="58" height="34" rx="17" fill="#E3F2FF" fill-opacity="0.22" stroke-width="5.5"/>
+      <circle cx="40" cy="19" r="11.5" stroke="none"/>
+    </g>
+  </g>
+
+  <!-- ==================== LOWER HIDDEN BAR ==================== -->
+  <g filter="url(#barShadow)">
+    <rect x="122" y="550" width="780" height="278" rx="139" fill="url(#glassFill)" stroke="url(#glassRim)" stroke-width="5"/>
+  </g>
+  <!-- Lower bar inner sheen & bevel -->
+  <g clip-path="url(#bottomBarClip)">
+    <polygon points="100,545 560,545 360,835 100,835" fill="url(#sheen)"/>
+    <rect x="132" y="560" width="760" height="258" rx="129" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2.5"/>
+  </g>
+
+  <!-- 4 Vibrant Hidden App Icons -->
+  <!-- 1. Cyan Circle -->
+  <g filter="url(#glowCyan)">
+    <circle cx="250" cy="689" r="64" fill="url(#cyanGrad)" stroke="#C6FAFF" stroke-opacity="0.7" stroke-width="4"/>
+    <ellipse cx="236" cy="662" rx="34" ry="18" fill="#FFFFFF" fill-opacity="0.34" transform="rotate(-18 236 662)"/>
+  </g>
+
+  <!-- 2. Coral Rounded Square -->
+  <g filter="url(#glowCoral)">
+    <rect x="366" y="627" width="124" height="124" rx="30" fill="url(#coralGrad)" stroke="#FFC7D0" stroke-opacity="0.65" stroke-width="4"/>
+    <rect x="380" y="638" width="96" height="44" rx="16" fill="#FFFFFF" fill-opacity="0.22"/>
+  </g>
+
+  <!-- 3. Amber Diamond -->
+  <g filter="url(#glowAmber)">
+    <rect x="546" y="637" width="104" height="104" rx="22" fill="url(#amberGrad)" stroke="#FFF5C2" stroke-opacity="0.75" stroke-width="4" transform="rotate(45 598 689)"/>
+    <polygon points="598,630 644,676 598,694 552,676" fill="#FFFFFF" fill-opacity="0.24"/>
+  </g>
+
+  <!-- 4. Violet Hexagon -->
+  <g filter="url(#glowViolet)">
+    <polygon points="774,623 831,656 831,722 774,755 717,722 717,656" fill="url(#violetGrad)" stroke="#EBC7FF" stroke-opacity="0.7" stroke-width="4" stroke-linejoin="round"/>
+    <polygon points="774,631 823,660 774,689 725,660" fill="#FFFFFF" fill-opacity="0.22"/>
+  </g>
+</svg>

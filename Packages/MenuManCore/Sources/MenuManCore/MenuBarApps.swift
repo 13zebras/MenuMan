@@ -49,7 +49,10 @@ public final class MenuBarApps {
     @ObservationIgnored private(set) var picking: Task<Void, Never>?
     @ObservationIgnored private var watchingPick: Task<Void, Never>?
     @ObservationIgnored private(set) var pickTimeout: Task<Void, Never>?
-    @ObservationIgnored var sleepForPick: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    @ObservationIgnored var sleepForPick: @MainActor (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
+
     private enum Phase { case waiting, accepted, opened }
     private var phase = Phase.waiting
     private var barDismissed = false

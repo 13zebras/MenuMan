@@ -35,6 +35,7 @@ targets:
         PRODUCT_NAME: MenuMan
         PRODUCT_MODULE_NAME: MenuMan
         PRODUCT_BUNDLE_IDENTIFIER: com.13zebras.MenuMan
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: MenuMan
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities

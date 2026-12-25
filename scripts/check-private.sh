@@ -14,7 +14,7 @@ fi
 
 DIFF=(--unified=0 --text --no-renames --no-color --no-ext-diff --no-textconv)
 # The `+++` lines keep the file names in.
-added() { sed -n '/^+/p'; }
+added() { LC_ALL=C sed -n '/^+/p'; }
 
 collect() {
     local local_ref local_sha remote_ref remote_sha range
