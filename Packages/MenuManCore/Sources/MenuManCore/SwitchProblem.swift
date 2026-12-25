@@ -1,15 +1,20 @@
 import Foundation
 
-public enum SwitchProblem: LocalizedError {
+public enum SwitchProblem: LocalizedError, Equatable {
     case noAccess
     case unreadable
     case writeFailed
-    /// macOS saved a switch-off, but the menu bar still shows the icon.
-    case notApplied
+    /// macOS saved these apps' switches as off, but the menu bar still shows their icons. By name.
+    case notApplied([String])
 
     public var errorDescription: String? {
         switch self {
-        case .notApplied: "macOS saved the change, but the menu bar didn't apply it, so a hidden app still shows."
+        case let .notApplied(apps):
+            apps.count == 1
+                ? "The menu bar still shows \(apps[0]), though its switch is off. Try again, or turn it on and off in "
+                + "System Settings > Menu Bar."
+                : "The menu bar still shows \(apps.formatted()), though their switches are off. Try again, or turn "
+                + "them on and off in System Settings > Menu Bar."
         case .noAccess: "No access to the Control Center folder, so apps can't be hidden or shown."
         case .unreadable: "The menu bar switches of macOS can't be read, so apps can't be hidden or shown."
         case .writeFailed: "macOS didn't save the change to the menu bar switches."

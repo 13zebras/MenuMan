@@ -51,7 +51,7 @@ public protocol AppSource {
 /// bar can tell whether a change took effect.
 @MainActor
 public protocol IconCheck {
-    /// Whether each app's icon is in the menu bar now, for the apps whose icon Accessibility can read.
+    /// Whether each app shows an icon in the menu bar now. Left out where Accessibility couldn't tell.
     func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool]
 }
 
@@ -107,12 +107,50 @@ public final class WorkspaceApps: AppSource, IconCheck {
     public nonisolated func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool] {
         var result: [String: Bool] = [:]
         for id in bundleIDs where !Task.isCancelled {
-            // Any of its processes can own the icon.
-            let icons = NSRunningApplication.runningApplications(withBundleIdentifier: id)
-                .compactMap { Self.firstIcon(in: $0.processIdentifier) }
-            if !icons.isEmpty { result[id] = icons.contains(where: Self.isOnScreen) }
+            var shown: Bool? = false
+            // Any of its processes can own an icon.
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) where shown != true {
+                switch Self.showsIcon(app.processIdentifier) {
+                case true: shown = true
+                case nil: shown = nil
+                case false: break
+                }
+            }
+            result[id] = shown
         }
         return result
+    }
+
+    /// Whether any of the process's icons is in the menu bar. Nil if a read failed.
+    private nonisolated static func showsIcon(_ pid: pid_t) -> Bool? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1)
+        var bar: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(app, kAXExtrasMenuBarAttribute as CFString, &bar) {
+        case .success: break
+        case .noValue, .attributeUnsupported: return false
+        default: return nil
+        }
+        guard let bar, CFGetTypeID(bar) == AXUIElementGetTypeID(),
+              // swiftlint:disable:next force_cast
+              let icons = value(of: kAXChildrenAttribute, in: bar as! AXUIElement) as? [AXUIElement] else { return nil }
+        var shown: Bool? = false
+        let system = AXUIElementCreateSystemWide()
+        for icon in icons {
+            // A hidden icon keeps its frame, but a hit test there no longer finds it.
+            var hit: AXUIElement?
+            guard let frame = frame(of: icon) else {
+                shown = nil
+                continue
+            }
+            switch AXUIElementCopyElementAtPosition(system, Float(frame.midX), Float(frame.midY), &hit) {
+            case .success: if hit == icon { return true }
+            // What MenuBarAgent answers where it has no icon.
+            case .notImplemented, .noValue: break
+            default: shown = nil
+            }
+        }
+        return shown
     }
 
     public func url(of bundleID: String) -> URL? {

@@ -53,6 +53,7 @@ extension MenuBarSwitches {
             isAllowed = before
             let wanted = apps.isAllowed
             guard wanted != before else {
+                noteSwitches(before)
                 forgetRestored(before)
                 listsWin = false
                 updateProblem = nil
@@ -63,6 +64,7 @@ extension MenuBarSwitches {
             let now: [String: Bool]
             do {
                 now = try TrackedApps(data: store.read()).isAllowed
+                noteSwitches(now)
             } catch {
                 // Whatever a write that failed did to a switch, the user didn't do it.
                 if case .failure = saved { listsWin = true }
@@ -95,46 +97,11 @@ extension MenuBarSwitches {
             guard applied else { throw SwitchProblem.writeFailed }
             log.notice("Switches changed: \(LogDetail.text(changed), privacy: .public)")
             updateProblem = nil
-            checkIcons(after: changed)
         } catch {
             let problem = error as? SwitchProblem ?? .writeFailed
             if problem == .writeFailed { writeFailed = true }
             log.error("\(problem.localizedDescription, privacy: .public)")
             updateProblem = problem
-        }
-    }
-
-    /// Checks that the icons of apps switched off leave the menu bar. The reread above can't tell: it asks the same
-    /// place that took the write. Only switch-offs are checked: an icon that is switched on can still be left out of
-    /// a full menu bar.
-    private func checkIcons(after changed: [String: Bool]) {
-        guard let icons else { return }
-        // Apple's items aren't apps with an icon of their own.
-        for (id, allowed) in changed where !id.hasPrefix("com.apple.") {
-            if allowed { toLeave.remove(id) } else { toLeave.insert(id) }
-        }
-        iconCheck?.cancel()
-        guard !toLeave.isEmpty else {
-            iconsStayed = false
-            return
-        }
-        iconCheck = Task { [weak self, iconWaits] in
-            for wait in iconWaits {
-                guard await (try? Task.sleep(for: wait)) != nil, let self else { return }
-                let shown = await icons.iconsShown(of: toLeave)
-                // A later write checks again, with what it changed too.
-                guard !Task.isCancelled else { return }
-                // An icon that Accessibility can't read, as of an app that quit, has nothing left to check.
-                toLeave = toLeave.filter { shown[$0] == true }
-                guard !toLeave.isEmpty else {
-                    iconsStayed = false
-                    return
-                }
-            }
-            guard let self else { return }
-            iconsStayed = true
-            let stayed = LogDetail.text(toLeave)
-            log.error("Icons still shown after their switch went off: \(stayed, privacy: .public)")
         }
     }
 

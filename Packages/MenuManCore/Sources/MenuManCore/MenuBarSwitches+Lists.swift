@@ -37,7 +37,7 @@ public extension MenuBarSwitches {
     /// Whether macOS has no switch for an app. After an update that failed, nobody knows: it may not have read the
     /// switches, or not have taken in what it read.
     internal func hasNoSwitch(_ bundleID: String) -> Bool {
-        isAllowed[bundleID] == nil && problem == nil
+        isAllowed[bundleID] == nil && switchProblem == nil
     }
 
     /// Whether an app may be in Hidden or Always Hidden. Control Center also shows the recording and microphone
