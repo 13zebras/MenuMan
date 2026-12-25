@@ -28,8 +28,8 @@ public final class ControlCenterStore: SwitchStore {
         domain = folder.appending(path: "group.com.apple.controlcenter").path as CFString
     }
 
-    /// Without the grant, macOS refuses to list the folder, and doesn't ask. Access to the settings file alone is not
-    /// enough.
+    /// Without the grant, macOS refuses to list the folder, and doesn't ask. Access to the settings file alone, or to
+    /// the folder through Choose Folders, is not enough.
     public var hasAccess: Bool {
         (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil
     }
