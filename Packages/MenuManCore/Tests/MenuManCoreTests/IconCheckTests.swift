@@ -245,8 +245,8 @@ extension IconCheckTests {
         #expect(try TrackedApps(data: store.data).menuItemLocations(for: timer) == repaired)
     }
 
-    @Test(arguments: [MenuBarSwitches.Group.hidden, .alwaysHidden])
-    func `moving an already off app queues repair`(group: MenuBarSwitches.Group) async throws {
+    @Test(arguments: [MenuBarSwitches.Group.hidden, .alwaysHidden], [true, false])
+    func `moving an already off app queues repair`(group: MenuBarSwitches.Group, readable: Bool) async throws {
         store.data = fixture(timer: false)
         let icons = FakeIcons([timer: true])
         icons.locationResult = .located(.bundle(timer))
@@ -256,10 +256,12 @@ extension IconCheckTests {
         #expect(icons.locationChecks == 0)
         #expect(store.writes == 0)
 
-        icons.answers = [[timer: true], [timer: true], [timer: true], [timer: true], [timer: false]]
+        let afterRepair: [String: Bool] = readable ? [timer: false] : [:]
+        icons.answers = [[timer: true], [timer: true], [timer: true], [timer: true], afterRepair]
         switches.move(timer, to: group)
         await switches.iconCheck?.value
-        #expect(switches.problem == nil)
+        let warning: SwitchProblem? = readable ? nil : .notVerified([MenuBarSwitches.name(timer)])
+        #expect(switches.problem == warning)
         #expect(icons.locationChecks == 1)
         #expect(store.writes == 1)
         #expect(switches.toTurnOn.isEmpty)

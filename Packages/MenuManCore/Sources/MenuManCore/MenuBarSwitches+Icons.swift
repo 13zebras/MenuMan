@@ -82,6 +82,9 @@ extension MenuBarSwitches {
             }
             let location: MenuItemLocation? = if case let .located(location) = result { location } else { nil }
             if canRepairLocation(of: id), repairLocation(location, for: id) {
+                // The earlier read predates the repair. Wait for a new read before reporting what the icon did.
+                iconsStayed.remove(id)
+                iconsUnknown.remove(id)
                 queueIcon(id, repaired: true)
                 return
             }
