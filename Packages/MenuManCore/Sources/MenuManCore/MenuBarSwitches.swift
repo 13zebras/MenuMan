@@ -259,6 +259,11 @@ extension MenuBarSwitches {
         if updateProblem == nil { switchesChanged() }
     }
 
+    /// Takes in a switch change that macOS hasn't saved to the file yet. For when the Settings window opens.
+    public func refresh() {
+        if updateProblem == nil { switchesChanged() }
+    }
+
     /// Undoes MenuMan's switch changes, and keeps the lists for the next launch. For quitting. Tries twice.
     /// - Returns: False if that failed. `problem` says why.
     public func restore() -> Bool {

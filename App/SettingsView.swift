@@ -56,6 +56,7 @@ struct SettingsView: View {
         .onChange(of: appearsActive, initial: true) {
             guard appearsActive else { return }
             apps.refresh()
+            switches.refresh()
             loginItem.refresh()
         }
     }

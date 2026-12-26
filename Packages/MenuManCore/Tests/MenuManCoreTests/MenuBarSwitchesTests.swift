@@ -126,6 +126,16 @@ final class MenuBarSwitchesTests {
     }
 
     @Test
+    func `opening Settings takes in a change that the store hasn't reported`() {
+        let switches = launch()
+        switches.move(caffeine, to: .hidden)
+        store.data = fixture()
+        switches.refresh()
+        #expect(switches.group(of: caffeine) == .visible)
+        #expect(switches.isAllowed[caffeine] == true)
+    }
+
+    @Test
     func `a visible app turned off elsewhere stays off`() throws {
         let switches = launch()
         store.changeOutside(fixture(caffeine: false))
