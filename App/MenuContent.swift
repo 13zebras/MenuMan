@@ -12,7 +12,7 @@ struct MenuContent: View {
             Button("Error: open Settings", action: showSettings)
         }
         if !delegate.apps.hasAccessibility {
-            Text("No Accessibility access, so apps may be missing.")
+            Text("No Accessibility access")
         }
         if !delegate.permissions.missing.isEmpty {
             Button("Set Up Permissions…") { delegate.openSetup() }
