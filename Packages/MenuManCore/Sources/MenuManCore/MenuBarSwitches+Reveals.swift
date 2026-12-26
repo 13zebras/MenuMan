@@ -29,6 +29,7 @@ public extension MenuBarSwitches {
     }
 
     func retry() {
+        recheckIcons()
         applyLists()
         // Without access, the toggle would only say that it worked.
         if failedToggle, updateProblem == nil { setShowingEverything(!isShowingEverything) }

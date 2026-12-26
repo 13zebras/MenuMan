@@ -50,6 +50,8 @@ extension MenuBarSwitches {
         writeFailed = false
         do {
             let (apps, before) = try edited(by: change)
+            // Also before a write: an app switched on elsewhere that the write turns off again is a new switch-off.
+            noteSwitches(before)
             isAllowed = before
             let wanted = apps.isAllowed
             guard wanted != before else {
@@ -63,6 +65,7 @@ extension MenuBarSwitches {
             let now: [String: Bool]
             do {
                 now = try TrackedApps(data: store.read()).isAllowed
+                noteSwitches(now)
             } catch {
                 // Whatever a write that failed did to a switch, the user didn't do it.
                 if case .failure = saved { listsWin = true }

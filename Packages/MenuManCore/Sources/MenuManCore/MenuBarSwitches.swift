@@ -32,7 +32,28 @@ public final class MenuBarSwitches {
     }
 
     /// A background refresh can fix the switches without retrying a toggle that rolled back.
-    public var problem: SwitchProblem? { updateProblem ?? (failedToggle || modulesFailed ? .writeFailed : nil) }
+    public var problem: SwitchProblem? {
+        switchProblem ?? (!iconsStayed.isEmpty ? .notApplied(iconsStayed.sorted().map(Self.name))
+            : !iconsUnknown.isEmpty ? .notVerified(iconsUnknown.sorted().map(Self.name)) : nil)
+    }
+
+    /// A problem that makes what MenuMan knows of the switches unreliable.
+    var switchProblem: SwitchProblem? { updateProblem ?? (failedToggle || modulesFailed ? .writeFailed : nil) }
+
+    /// The apps whose icon stayed in the menu bar after their switch went off.
+    var iconsStayed: Set<String> = []
+    /// The apps whose icon Accessibility couldn't read by the deadline, after their switch went off.
+    var iconsUnknown: Set<String> = []
+    /// The apps whose switch was off at the last read. An icon is checked when its switch goes off.
+    @ObservationIgnored var knownOff: Set<String> = []
+    /// The icons still to leave the menu bar, each by when. A new turn replaces a check, whose read is then too old.
+    @ObservationIgnored var toLeave: [String: (deadline: ContinuousClock.Instant, turn: Int)] = [:]
+    @ObservationIgnored var iconTurn = 0
+    @ObservationIgnored var iconCheck: Task<Void, Never>?
+    /// How often the icons are read, and how long one may take to leave.
+    @ObservationIgnored var iconTiming = (every: Duration.milliseconds(500), limit: Duration.milliseconds(2500))
+    /// For the deadlines of the icons. Tests set the time.
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
     var updateProblem: SwitchProblem?
     /// Whether Control Center's setting for a module couldn't be read or written at the last attempt.
     var modulesFailed = false
@@ -113,6 +134,8 @@ public final class MenuBarSwitches {
     @ObservationIgnored let store: any SwitchStore
     /// Nil if Control Center's modules can't be hidden, as in most tests.
     @ObservationIgnored let modules: any ModuleStore?
+    /// Nil if the icons aren't checked, as in most tests.
+    @ObservationIgnored let icons: any IconCheck?
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let ownBundleID: String?
     @ObservationIgnored let log = Logger(
@@ -122,9 +145,11 @@ public final class MenuBarSwitches {
     /// - Parameter ownBundleID: MenuMan's, which can't be hidden.
     public init(
         store: any SwitchStore, defaults: UserDefaults, ownBundleID: String? = nil, modules: any ModuleStore? = nil,
+        icons: any IconCheck? = nil,
     ) {
         self.store = store
         self.modules = modules
+        self.icons = icons
         self.defaults = defaults
         added = Set(defaults.stringArray(forKey: Keys.added) ?? [])
         found = Set(defaults.stringArray(forKey: Keys.found) ?? [])
