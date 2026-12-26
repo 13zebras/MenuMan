@@ -184,6 +184,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissions.check()
     }
 
+    /// Restarts macOS's menu bar processes when `cfprefsd` stops delivering switch updates to them.
+    func restartMenuBar() {
+        Task {
+            await Task.detached {
+                let process = Process()
+                process.executableURL = URL(filePath: "/usr/bin/killall")
+                process.arguments = ["MenuBarAgent", "ControlCenter"]
+                try? process.run()
+                process.waitUntilExit()
+            }.value
+            try? await Task.sleep(for: .milliseconds(1500))
+            switches.retry()
+            apps.refresh()
+        }
+    }
+
     /// At launch, and whenever one is taken away. Once the user closes the window, it stays closed until then.
     private func openSetupForMissingPermissions() {
         Task {
