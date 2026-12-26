@@ -24,9 +24,12 @@ public final class ControlCenterStore: SwitchStore {
     private let containerPath: String?
     /// The suite name when using the container path, or the settings file's path without `.plist` otherwise.
     private let domain: CFString
-    /// Kept, since an observation ends with the object that it observes.
-    private var observed: UserDefaults?
-    private var observation: NSKeyValueObservation?
+    /// One on the folder, for the atomic replacement of the file, and one on the file, for a write in place.
+    private var folderSource: DispatchSourceFileSystemObject?
+    private var fileSource: DispatchSourceFileSystemObject?
+    private var onChange: (@MainActor () -> Void)?
+    /// Collects the burst of events that one save makes.
+    private var pendingChange: Task<Void, Never>?
 
     /// - Parameter folder: The folder that holds `group.com.apple.controlcenter.plist`.
     public init(folder: URL) {
@@ -76,32 +79,70 @@ public final class ControlCenterStore: SwitchStore {
             let container = containerPath as CFString
             spi.setValue(key: Self.key, value: data as CFData, domain: domain, container: container)
             guard spi.synchronize(domain: domain, container: container) else { throw SwitchProblem.writeFailed }
-            return
+        } else {
+            CFPreferencesSetValue(Self.key, data as CFData, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            else { throw SwitchProblem.writeFailed }
         }
-        CFPreferencesSetValue(Self.key, data as CFData, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        guard CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        else { throw SwitchProblem.writeFailed }
+        // `cfprefsd` may save the file only later.
+        noticeChange()
     }
 
-    /// Reports a change within milliseconds. macOS may write the file itself only seconds later.
+    /// Watches the file rather than `cfprefsd`. A preferences observer for this domain makes `cfprefsd` stop
+    /// notifying `MenuBarAgent` after MenuMan relaunches. macOS may write the file only seconds after a change.
     public func watch(onChange: @escaping @MainActor () -> Void) {
-        guard (try? checkAccess()) != nil, observation == nil else { return }
-        if let containerPath, let spi = ContainerPreferences.shared {
-            observed = spi.userDefaults(suiteName: Self.suiteName, containerPath: containerPath)
-        } else {
-            observed = UserDefaults(suiteName: domain as String)
-        }
-        observation = observed?.observe(\.trackedApplications) { [weak self] _, _ in
-            Task { @MainActor in
-                // It may have stopped watching in the meantime.
-                if self?.observation != nil { onChange() }
-            }
-        }
+        guard (try? checkAccess()) != nil, self.onChange == nil,
+              let source = makeSource(path: folder.path, events: .write) else { return }
+        self.onChange = onChange
+        folderSource = source
+        watchFile()
     }
 
     public func stopWatching() {
-        observation = nil
-        observed = nil
+        onChange = nil
+        pendingChange?.cancel()
+        pendingChange = nil
+        folderSource?.cancel()
+        folderSource = nil
+        fileSource?.cancel()
+        fileSource = nil
+    }
+
+    isolated deinit {
+        stopWatching()
+    }
+
+    /// Again after each event, since a save replaces the file with a new one.
+    private func watchFile() {
+        fileSource?.cancel()
+        let file = folder.appending(path: "\(Self.suiteName).plist").path
+        fileSource = makeSource(path: file, events: [.write, .extend, .delete, .rename])
+    }
+
+    private func makeSource(path: String, events: DispatchSource.FileSystemEvent) -> DispatchSourceFileSystemObject? {
+        let descriptor = open(path, O_EVTONLY)
+        guard descriptor >= 0 else { return nil }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor,
+            eventMask: events,
+            queue: .main,
+        )
+        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.noticeChange() } }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        return source
+    }
+
+    private func noticeChange() {
+        guard onChange != nil else { return }
+        watchFile()
+        guard pendingChange == nil else { return }
+        pendingChange = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, let self else { return }
+            pendingChange = nil
+            onChange?()
+        }
     }
 
     /// CFPreferences reports success without access to the folder, while the menu bar ignores the change.
@@ -126,10 +167,6 @@ private final class ContainerPreferences: Sendable {
     private typealias SynchronizeFn = @convention(c) (
         CFString, CFString, CFString, CFString?,
     ) -> DarwinBoolean
-    private typealias AllocImp = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
-    private typealias InitSuiteContainerImp = @convention(c) (
-        UnsafeMutableRawPointer, Selector, NSString, NSURL,
-    ) -> Unmanaged<UserDefaults>?
 
     static let shared: ContainerPreferences? = ContainerPreferences()
 
@@ -158,24 +195,4 @@ private final class ContainerPreferences: Sendable {
     func synchronize(domain: CFString, container: CFString) -> Bool {
         synchronizeFn(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost, container).boolValue
     }
-
-    func userDefaults(suiteName: String, containerPath: String) -> UserDefaults? {
-        let allocSel = NSSelectorFromString("alloc")
-        let initSel = NSSelectorFromString("_initWithSuiteName:container:")
-        guard UserDefaults.instancesRespond(to: initSel),
-              let metaClass = object_getClass(UserDefaults.self),
-              let allocImp = class_getMethodImplementation(metaClass, allocSel),
-              let initImp = class_getMethodImplementation(UserDefaults.self, initSel) else { return nil }
-        let alloc = unsafeBitCast(allocImp, to: AllocImp.self)
-        let initWithContainer = unsafeBitCast(initImp, to: InitSuiteContainerImp.self)
-        guard let allocated = alloc(UserDefaults.self, allocSel) else { return nil }
-        // `isDirectory: false` keeps the container URL free of a trailing slash.
-        let url = NSURL(fileURLWithPath: containerPath, isDirectory: false)
-        return initWithContainer(allocated.toOpaque(), initSel, suiteName as NSString, url)?.takeRetainedValue()
-    }
-}
-
-private extension UserDefaults {
-    /// Named after the key, so that it can be observed.
-    @objc dynamic var trackedApplications: Data? { data(forKey: "trackedApplications") }
 }

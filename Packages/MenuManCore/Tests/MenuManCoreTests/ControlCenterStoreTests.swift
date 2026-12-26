@@ -73,6 +73,63 @@ final class ControlCenterStoreTests {
         try await expectNotice(in: changes)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func `reports its own write`() async throws {
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self)
+        store.watch { continuation.yield() }
+        try store.write(fixture())
+        var iterator = changes.makeAsyncIterator()
+        await iterator.next()
+    }
+
+    /// Without `cfprefsd`, which may save the file again at any moment.
+    @Test(.timeLimit(.minutes(1)))
+    func `reports a burst of saves once, and keeps watching a file that a save replaced`() async throws {
+        try fixture().write(to: file, options: .atomic)
+        var count = 0
+        store.watch { count += 1 }
+        for caffeine in [false, true, false] {
+            try fixture(caffeine: caffeine).write(to: file, options: .atomic)
+        }
+        try fixture().write(to: file)
+        try await waitFor { count == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(count == 1)
+        try fixture(caffeine: false).write(to: file)
+        try await waitFor { count == 2 }
+        try fixture().write(to: file, options: .atomic)
+        try await waitFor { count == 3 }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `reports nothing once it stops watching`() async throws {
+        try store.write(fixture())
+        store.watch { Issue.record("It stopped watching") }
+        store.stopWatching()
+        try fixture(caffeine: false).write(to: file, options: .atomic)
+        try store.write(fixture())
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `reports nothing once it is gone`() async throws {
+        var other: ControlCenterStore? = ControlCenterStore(folder: folder)
+        other?.watch { Issue.record("It is gone") }
+        other = nil
+        try fixture(caffeine: false).write(to: file, options: .atomic)
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    private func waitFor(_ condition: () -> Bool) async throws {
+        while !condition() {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private var file: URL {
+        folder.appending(path: "group.com.apple.controlcenter.plist")
+    }
+
     private func setFolderPermissions(_ permissions: Int) throws {
         try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: folder.path)
     }
