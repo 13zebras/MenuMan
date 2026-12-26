@@ -11,11 +11,13 @@ extension MenuBarSwitches {
         let off = Set(isAllowed.filter { id, allowed in
             !allowed && (!id.hasPrefix("com.apple.") || AppleItem.needsRecord(id))
         }.keys)
+        let managedOff = Set(hidden + alwaysHidden).intersection(off)
         toLeave = toLeave.filter { off.contains($0.key) }
-        for id in off.subtracting(knownOff) {
+        for id in off.subtracting(knownOff).union(managedOff.subtracting(knownManagedOff)) {
             queueIcon(id)
         }
         knownOff = off
+        knownManagedOff = managedOff
         if !Set(checkedLocations.keys).isSubset(of: off) {
             checkedLocations = checkedLocations.filter { off.contains($0.key) }
         }
@@ -50,13 +52,7 @@ extension MenuBarSwitches {
                     // Switched on, or switched off again, during the read.
                     guard !Task.isCancelled, toLeave[id]?.turn == queued.turn else { continue }
                     if shown == false {
-                        toLeave[id] = nil
-                        iconsStayed.remove(id)
-                        iconsUnknown.remove(id)
-                        if queued.repaired {
-                            let app = LogDetail.text([id])
-                            log.notice("Icon hidden after repairing its menu item location: \(app, privacy: .public)")
-                        }
+                        iconDidHide(id, repaired: queued.repaired)
                     } else if start >= queued.deadline {
                         await finishIconCheck(id, shown: shown, turn: queued.turn)
                     }
@@ -66,10 +62,25 @@ extension MenuBarSwitches {
         }
     }
 
+    private func iconDidHide(_ id: String, repaired: Bool) {
+        toLeave[id] = nil
+        iconsStayed.remove(id)
+        iconsUnknown.remove(id)
+        if repaired {
+            let app = LogDetail.text([id])
+            log.notice("Icon hidden after repairing its menu item location: \(app, privacy: .public)")
+        }
+    }
+
     private func finishIconCheck(_ id: String, shown: Bool?, turn: Int) async {
         if shown == true, let locations = icons as? any IconLocationCheck, canRepairLocation(of: id) {
-            let location = await locations.locationOfShownIcon(of: id)
+            let result = await locations.locationOfShownIcon(of: id)
             guard !Task.isCancelled, toLeave[id]?.turn == turn else { return }
+            if case .absent = result {
+                iconDidHide(id, repaired: false)
+                return
+            }
+            let location: MenuItemLocation? = if case let .located(location) = result { location } else { nil }
             if canRepairLocation(of: id), repairLocation(location, for: id) {
                 queueIcon(id, repaired: true)
                 return

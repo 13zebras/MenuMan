@@ -5,16 +5,16 @@ public enum SwitchProblem: LocalizedError, Equatable {
     case unreadable
     case writeFailed
     /// macOS saved these apps' switches as off, but the menu bar still shows their icons. By name.
-    case notApplied([String], stalePaths: [String] = [])
+    case notApplied([String], recordedPaths: [String] = [])
     /// Accessibility couldn't tell whether the menu bar hid these apps. By name.
     case notVerified([String])
 
     public var errorDescription: String? {
         switch self {
-        case let .notApplied(apps, stalePaths):
+        case let .notApplied(apps, recordedPaths):
             let shown = "\(apps.formatted()) \(apps.count == 1 ? "is" : "are") still in the menu bar. "
-            let location = stalePaths.count == 1 ? "another copy" : "other copies"
-            let detail = stalePaths.isEmpty ? "" : "macOS tied the switch to \(location): \(stalePaths.formatted()). "
+            let paths = recordedPaths.count == 1 ? "the executable path" : "these executable paths"
+            let detail = recordedPaths.isEmpty ? "" : "macOS recorded \(paths) \(recordedPaths.formatted()). "
             return shown + detail
                 + "Try again, or toggle \(apps.count == 1 ? "it" : "them") in System Settings > Menu Bar."
         case let .notVerified(apps):

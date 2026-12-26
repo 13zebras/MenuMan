@@ -158,7 +158,7 @@ final class FakeIcons: IconLocationCheck {
     /// One answer per check, by bundle ID. The last one stays.
     var answers: [[String: Bool]]
     private(set) var checks = 0
-    var location: MenuItemLocation?
+    var locationResult: IconLocationResult = .unresolved
     private(set) var locationChecks = 0
     /// Runs after each check, as the time that it takes.
     var afterCheck: () -> Void = {}
@@ -183,9 +183,9 @@ final class FakeIcons: IconLocationCheck {
         held = nil
     }
 
-    func locationOfShownIcon(of _: String) async -> MenuItemLocation? {
+    func locationOfShownIcon(of _: String) async -> IconLocationResult {
         locationChecks += 1
-        return location
+        return locationResult
     }
 }
 

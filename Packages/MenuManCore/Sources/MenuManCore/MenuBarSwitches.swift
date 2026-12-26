@@ -36,7 +36,7 @@ public final class MenuBarSwitches {
         let paths = Set(iconsStayed.flatMap { checkedLocations[$0] ?? [] }).sorted()
         return switchProblem ?? (!iconsStayed.isEmpty ? .notApplied(
             iconsStayed.sorted().map(Self.name),
-            stalePaths: paths,
+            recordedPaths: paths,
         )
             : !iconsUnknown.isEmpty ? .notVerified(iconsUnknown.sorted().map(Self.name)) : nil)
     }
@@ -48,10 +48,12 @@ public final class MenuBarSwitches {
     var iconsStayed: Set<String> = []
     /// The apps whose icon Accessibility couldn't read by the deadline, after their switch went off.
     var iconsUnknown: Set<String> = []
-    /// The paths implicated in a failed hide, once the app's locations have been checked for this switch-off.
+    /// The recorded executable paths once the app's locations have been checked for this switch-off.
     var checkedLocations: [String: [String]] = [:]
     /// The apps whose switch was off at the last read. An icon is checked when its switch goes off.
     @ObservationIgnored var knownOff: Set<String> = []
+    /// An app can join either hidden list with its switch already off.
+    @ObservationIgnored var knownManagedOff: Set<String> = []
     /// The icons still to leave the menu bar, each by when. A new turn replaces a check, whose read is then too old.
     @ObservationIgnored var toLeave: [String: PendingIconCheck] = [:]
     struct PendingIconCheck {

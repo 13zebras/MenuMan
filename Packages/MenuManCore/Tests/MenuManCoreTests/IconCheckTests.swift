@@ -222,11 +222,12 @@ final class IconCheckTests {
 }
 
 extension IconCheckTests {
-    @Test
+    @Test(arguments: [MenuItemLocation.bundle(timer), .binary(URL(filePath: "/home/example/Helper"))])
     func `repairs a managed icon once after its deadline, checks again, and keeps the repair when quitting`(
+        location: MenuItemLocation,
     ) async throws {
         let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [timer: false])
-        icons.location = .bundle(timer)
+        icons.locationResult = .located(location)
         let switches = launch(icons)
         switches.move(timer, to: .hidden)
         #expect(store.writes == 1)
@@ -238,25 +239,62 @@ extension IconCheckTests {
         #expect(switches.toTurnOn == [timer])
         let repaired = try TrackedApps(data: store.data).menuItemLocations(for: timer)
         #expect(repaired?.count == 2)
-        #expect(repaired?.last == .bundle(timer))
+        #expect(repaired?.last == location)
         #expect(switches.restore())
         #expect(try TrackedApps(data: store.data).isAllowed[timer] == true)
         #expect(try TrackedApps(data: store.data).menuItemLocations(for: timer) == repaired)
     }
 
+    @Test(arguments: [MenuBarSwitches.Group.hidden, .alwaysHidden])
+    func `moving an already off app queues repair`(group: MenuBarSwitches.Group) async throws {
+        store.data = fixture(timer: false)
+        let icons = FakeIcons([timer: true])
+        icons.locationResult = .located(.bundle(timer))
+        let switches = launch(icons)
+        await switches.iconCheck?.value
+        #expect(switches.problem == .notApplied([MenuBarSwitches.name(timer)]))
+        #expect(icons.locationChecks == 0)
+        #expect(store.writes == 0)
+
+        icons.answers = [[timer: true], [timer: true], [timer: true], [timer: true], [timer: false]]
+        switches.move(timer, to: group)
+        await switches.iconCheck?.value
+        #expect(switches.problem == nil)
+        #expect(icons.locationChecks == 1)
+        #expect(store.writes == 1)
+        #expect(switches.toTurnOn.isEmpty)
+        #expect(try TrackedApps(data: store.data).menuItemLocations(for: timer)?.last == .bundle(timer))
+    }
+
+    @Test
+    func `an icon that leaves during the owner lookup clears its warning`() async {
+        store.data = fixture(timer: false)
+        let icons = FakeIcons([timer: true])
+        let switches = launch(icons)
+        await switches.iconCheck?.value
+        #expect(switches.problem == .notApplied([MenuBarSwitches.name(timer)]))
+
+        icons.locationResult = .absent
+        switches.move(timer, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(switches.problem == nil)
+        #expect(store.writes == 0)
+    }
+
     @Test(arguments: [true, false])
     func `names the recorded path if the repair fails or the live owner is ambiguous`(foundOwner: Bool) async {
         let icons = FakeIcons([timer: true])
-        if foundOwner { icons.location = .bundle(timer) }
+        if foundOwner { icons.locationResult = .located(.bundle(timer)) }
         let switches = launch(icons)
         switches.move(timer, to: .alwaysHidden)
         await switches.iconCheck?.value
         #expect(icons.locationChecks == 1)
         #expect(store.writes == (foundOwner ? 2 : 1))
         let path = "/Users/test/build/Debug/DEV Timer.app/Contents/MacOS/DEV Timer"
-        let warning = SwitchProblem.notApplied([MenuBarSwitches.name(timer)], stalePaths: [path])
+        let warning = SwitchProblem.notApplied([MenuBarSwitches.name(timer)], recordedPaths: [path])
         #expect(switches.problem == warning)
-        #expect(switches.problem?.localizedDescription.contains(path) == true)
+        #expect(switches.problem?.localizedDescription.contains("macOS recorded the executable path \(path).") == true)
         switches.retry()
         await switches.iconCheck?.value
         #expect(icons.locationChecks == 1)
@@ -267,7 +305,7 @@ extension IconCheckTests {
     @Test
     func `unreadable icons after a repair retain the verification warning`() async {
         let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [:])
-        icons.location = .bundle(timer)
+        icons.locationResult = .located(.bundle(timer))
         let switches = launch(icons)
         switches.move(timer, to: .hidden)
         await switches.iconCheck?.value
@@ -278,7 +316,7 @@ extension IconCheckTests {
     @Test
     func `a repair preserves a switch changed outside MenuMan during its read`() async throws {
         let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [timer: false])
-        icons.location = .bundle(timer)
+        icons.locationResult = .located(.bundle(timer))
         let switches = launch(icons)
         switches.move(timer, to: .hidden)
         var concurrent = try TrackedApps(data: store.data)
@@ -298,8 +336,8 @@ extension IconCheckTests {
     @Test
     func `a matching binary entry needs no repair even if the icon stays`() async throws {
         let icons = FakeIcons([timer: true])
-        icons.location = try TrackedApps(data: store.data).menuItemLocations(for: timer)?.first
-        #expect(icons.location != nil)
+        let location = try #require(TrackedApps(data: store.data).menuItemLocations(for: timer)?.first)
+        icons.locationResult = .located(location)
         let switches = launch(icons)
         switches.move(timer, to: .hidden)
         await switches.iconCheck?.value

@@ -2,29 +2,36 @@ import AppKit
 
 @MainActor
 protocol IconLocationCheck: IconCheck {
-    func locationOfShownIcon(of bundleID: String) async -> MenuItemLocation?
+    func locationOfShownIcon(of bundleID: String) async -> IconLocationResult
+}
+
+enum IconLocationResult {
+    case absent
+    case unresolved
+    case located(MenuItemLocation)
 }
 
 extension WorkspaceApps {
     @concurrent
-    nonisolated func locationOfShownIcon(of bundleID: String) async -> MenuItemLocation? {
+    nonisolated func locationOfShownIcon(of bundleID: String) async -> IconLocationResult {
         var owner: NSRunningApplication?
         for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
             switch Self.showsIcon(app.processIdentifier) {
             case true:
-                guard owner == nil else { return nil }
+                guard owner == nil else { return .unresolved }
                 owner = app
             case false: continue
-            case nil: return nil
+            case nil: return .unresolved
             }
         }
-        guard let owner, !owner.isTerminated, let executable = owner.executableURL,
+        guard let owner, !owner.isTerminated else { return .absent }
+        guard let executable = owner.executableURL,
               let bundle = owner.bundleURL.flatMap(Bundle.init(url:)), let bundleExecutable = bundle.executableURL
-        else { return nil }
-        return .live(
+        else { return .unresolved }
+        return .located(.live(
             bundleID: bundleID, executable: executable, bundleExecutable: bundleExecutable,
             home: FileManager.default.homeDirectoryForCurrentUser,
-        )
+        ))
     }
 }
 
