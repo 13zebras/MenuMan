@@ -5,17 +5,19 @@ import Testing
 /// In a folder of its own, never with the real settings.
 @MainActor
 final class ControlCenterStoreTests {
-    private let folder = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
+    private let root = FileManager.default.temporaryDirectory.appending(path: "MenuManTests-\(UUID())")
+    private let folder: URL
     private let store: ControlCenterStore
 
     init() throws {
+        folder = root.appending(path: "Library/Preferences")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         store = ControlCenterStore(folder: folder)
     }
 
     isolated deinit {
         store.stopWatching()
-        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: root)
     }
 
     @Test
@@ -77,10 +79,32 @@ final class ControlCenterStoreTests {
 
     private func expectNotice(in changes: AsyncStream<Void>) async throws {
         let changed = try TrackedApps(data: fixture(caffeine: false)).data()
-        try Process.run(URL(filePath: "/usr/bin/defaults"), arguments: [
-            "write", folder.appending(path: "group.com.apple.controlcenter").path, "trackedApplications",
-            "-data", changed.map { String(format: "%02x", $0) }.joined(),
-        ])
+        let hex = changed.map { String(format: "%02x", $0) }.joined()
+        // System Settings addresses the group container with no trailing slash; `/usr/bin/defaults write <path>`
+        // sends a trailing slash and splits `cfprefsd`'s source cache.
+        let script = """
+        import Darwin
+        import Foundation
+        let h = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY)!
+        typealias SetFn = @convention(c) (CFString, CFTypeRef?, CFString, CFString, CFString, CFString?) -> Void
+        typealias SyncFn = @convention(c) (CFString, CFString, CFString, CFString?) -> DarwinBoolean
+        let setFn = unsafeBitCast(dlsym(h, "_CFPreferencesSetValueWithContainer")!, to: SetFn.self)
+        let syncFn = unsafeBitCast(dlsym(h, "_CFPreferencesSynchronizeWithContainer")!, to: SyncFn.self)
+        let hex = CommandLine.arguments[1]
+        var bytes: [UInt8] = []
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            bytes.append(UInt8(hex[idx ..< next], radix: 16)!)
+            idx = next
+        }
+        let domain = "group.com.apple.controlcenter" as CFString
+        let container = CommandLine.arguments[2] as CFString
+        setFn("trackedApplications" as CFString, Data(bytes) as CFData, domain,
+              kCFPreferencesCurrentUser, kCFPreferencesAnyHost, container)
+        _ = syncFn(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost, container)
+        """
+        try Process.run(URL(filePath: "/usr/bin/swift"), arguments: ["-e", script, hex, root.path])
         for await _ in changes where try store.read() == changed {
             break
         }
