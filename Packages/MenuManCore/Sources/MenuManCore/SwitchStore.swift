@@ -41,7 +41,6 @@ public final class ControlCenterStore: SwitchStore {
             }
             containerPath = path
             domain = Self.suiteName as CFString
-            ContainerPreferences.shared?.disableDaemonCache(domain: domain, container: path as CFString)
         } else {
             containerPath = nil
             domain = folder.appending(path: Self.suiteName).path as CFString
@@ -127,9 +126,6 @@ private final class ContainerPreferences: Sendable {
     private typealias SynchronizeFn = @convention(c) (
         CFString, CFString, CFString, CFString?,
     ) -> DarwinBoolean
-    private typealias SetDaemonCacheImp = @convention(c) (
-        AnyObject, Selector, Bool, CFString, CFString, CFString, CFString?,
-    ) -> Void
     private typealias AllocImp = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
     private typealias InitSuiteContainerImp = @convention(c) (
         UnsafeMutableRawPointer, Selector, NSString, NSURL,
@@ -161,20 +157,6 @@ private final class ContainerPreferences: Sendable {
 
     func synchronize(domain: CFString, container: CFString) -> Bool {
         synchronizeFn(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost, container).boolValue
-    }
-
-    /// Tells `cfprefsd` not to reuse a stale cached source for this container, which also heals an already-split
-    /// trailing-slash source back to the no-slash container path without restarting `MenuBarAgent`.
-    func disableDaemonCache(domain: CFString, container: CFString) {
-        guard let prefsClass = NSClassFromString("_CFXPreferences") else { return }
-        let copySel = NSSelectorFromString("copyDefaultPreferences")
-        let cacheSel = NSSelectorFromString("setDaemonCacheEnabled:identifier:user:host:container:")
-        guard (prefsClass as AnyObject).responds(to: copySel),
-              prefsClass.instancesRespond(to: cacheSel),
-              let prefs = (prefsClass as AnyObject).perform(copySel)?.takeRetainedValue(),
-              let imp = class_getMethodImplementation(prefsClass, cacheSel) else { return }
-        let setCache = unsafeBitCast(imp, to: SetDaemonCacheImp.self)
-        setCache(prefs, cacheSel, false, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost, container)
     }
 
     func userDefaults(suiteName: String, containerPath: String) -> UserDefaults? {

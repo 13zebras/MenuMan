@@ -11,9 +11,11 @@ struct SettingsView: View {
     let showEverythingShortcut: GlobalShortcut
     let exportSettings: () -> Void
     let importSettings: () -> Void
+    let restartMenuBar: () -> Void
     @Environment(\.appearsActive) private var appearsActive
     /// Of the screen with this window's title bar. Until the window is on a screen, it is that of the screen in use.
     @State private var screenHeight = NSScreen.main?.frame.height ?? 900
+    @State private var exportButtonHeight: CGFloat = SettingsLayout.rowHeight
 
     /// Three columns that each fit the longest name of a setting with its switch, and the space between and around
     /// them.
@@ -37,7 +39,12 @@ struct SettingsView: View {
             // So that both dividers are as high as the longest column.
             .fixedSize(horizontal: false, vertical: true)
             Divider()
-            lookSettings
+            HStack(alignment: .bottom, spacing: 12) {
+                lookSettings
+                Spacer(minLength: 0)
+                RestartMenuBarButton(size: exportButtonHeight, action: restartMenuBar)
+            }
+            .padding(.horizontal, SettingsLayout.inset)
         }
         .toggleStyle(.switch)
         .padding(SettingsLayout.margin)
@@ -158,6 +165,7 @@ struct SettingsView: View {
             shortcutWarning(showEverythingShortcut)
             SettingRow("Settings file") {
                 Button("Export…", action: exportSettings)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { exportButtonHeight = $0 }
                 Button("Import…", action: importSettings)
             }
         }
@@ -209,7 +217,6 @@ struct SettingsView: View {
             }
         }
         .labelsHidden()
-        .padding(.horizontal, SettingsLayout.inset)
         .frame(minHeight: SettingsLayout.rowHeight)
     }
 

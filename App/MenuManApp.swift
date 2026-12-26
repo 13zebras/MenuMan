@@ -12,6 +12,7 @@ struct MenuManApp: App {
                 hiddenBarShortcut: delegate.hiddenBarShortcut,
                 showEverythingShortcut: delegate.showEverythingShortcut,
                 exportSettings: delegate.exportSettings, importSettings: delegate.importSettings,
+                restartMenuBar: delegate.restartMenuBar,
             )
         }
     }
