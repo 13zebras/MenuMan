@@ -11,11 +11,16 @@ extension MenuBarSwitches {
         let off = Set(isAllowed.filter { id, allowed in
             !allowed && (!id.hasPrefix("com.apple.") || AppleItem.needsRecord(id))
         }.keys)
+        let managedOff = Set(hidden + alwaysHidden).intersection(off)
         toLeave = toLeave.filter { off.contains($0.key) }
-        for id in off.subtracting(knownOff) {
+        for id in off.subtracting(knownOff).union(managedOff.subtracting(knownManagedOff)) {
             queueIcon(id)
         }
         knownOff = off
+        knownManagedOff = managedOff
+        if !Set(checkedLocations.keys).isSubset(of: off) {
+            checkedLocations = checkedLocations.filter { off.contains($0.key) }
+        }
         if !iconsStayed.isSubset(of: off) { iconsStayed.formIntersection(off) }
         if !iconsUnknown.isSubset(of: off) { iconsUnknown.formIntersection(off) }
         checkIcons()
@@ -29,9 +34,9 @@ extension MenuBarSwitches {
         checkIcons()
     }
 
-    private func queueIcon(_ id: String) {
+    private func queueIcon(_ id: String, repaired: Bool = false) {
         iconTurn += 1
-        toLeave[id] = (now() + iconTiming.limit, iconTurn)
+        toLeave[id] = PendingIconCheck(deadline: now() + iconTiming.limit, turn: iconTurn, repaired: repaired)
     }
 
     private func checkIcons() {
@@ -45,28 +50,92 @@ extension MenuBarSwitches {
                     let start = now()
                     let shown = await icons.iconsShown(of: [id])[id]
                     // Switched on, or switched off again, during the read.
-                    guard toLeave[id]?.turn == queued.turn else { continue }
+                    guard !Task.isCancelled, toLeave[id]?.turn == queued.turn else { continue }
                     if shown == false {
-                        toLeave[id] = nil
-                        iconsStayed.remove(id)
-                        iconsUnknown.remove(id)
+                        iconDidHide(id, repaired: queued.repaired)
                     } else if start >= queued.deadline {
-                        toLeave[id] = nil
-                        let app = LogDetail.text([id])
-                        if shown == true {
-                            iconsStayed.insert(id)
-                            iconsUnknown.remove(id)
-                            log.error("Icon still shown after its switch went off: \(app, privacy: .public)")
-                        } else if !iconsStayed.contains(id) {
-                            // An icon seen before stays the stronger news.
-                            iconsUnknown.insert(id)
-                            log.error("Icon unreadable after its switch went off: \(app, privacy: .public)")
-                        }
+                        await finishIconCheck(id, shown: shown, turn: queued.turn)
                     }
                 }
             }
             self?.iconCheck = nil
         }
+    }
+
+    private func iconDidHide(_ id: String, repaired: Bool) {
+        toLeave[id] = nil
+        iconsStayed.remove(id)
+        iconsUnknown.remove(id)
+        if repaired {
+            let app = LogDetail.text([id])
+            log.notice("Icon hidden after repairing its menu item location: \(app, privacy: .public)")
+        }
+    }
+
+    private func finishIconCheck(_ id: String, shown: Bool?, turn: Int) async {
+        if shown == true, let locations = icons as? any IconLocationCheck, canRepairLocation(of: id) {
+            let result = await locations.locationOfShownIcon(of: id)
+            guard !Task.isCancelled, toLeave[id]?.turn == turn else { return }
+            if case .absent = result {
+                iconDidHide(id, repaired: false)
+                return
+            }
+            let location: MenuItemLocation? = if case let .located(location) = result { location } else { nil }
+            if canRepairLocation(of: id), repairLocation(location, for: id) {
+                // The earlier read predates the repair. Wait for a new read before reporting what the icon did.
+                iconsStayed.remove(id)
+                iconsUnknown.remove(id)
+                queueIcon(id, repaired: true)
+                return
+            }
+        }
+        toLeave[id] = nil
+        let app = LogDetail.text([id])
+        if shown == true {
+            iconsStayed.insert(id)
+            iconsUnknown.remove(id)
+            log.error("Icon still shown after its switch went off: \(app, privacy: .public)")
+        } else if !iconsStayed.contains(id) {
+            // An icon seen before stays the stronger news.
+            iconsUnknown.insert(id)
+            log.error("Icon unreadable after its switch went off: \(app, privacy: .public)")
+        }
+    }
+
+    private func canRepairLocation(of id: String) -> Bool {
+        checkedLocations[id] == nil && !id.hasPrefix("com.apple.") && group(of: id) != .visible && !temporarilyShown(id)
+    }
+
+    /// A location change leaves the switch and all of MenuMan's restore notes alone.
+    private func repairLocation(_ location: MenuItemLocation?, for id: String) -> Bool {
+        let app = LogDetail.text([id])
+        checkedLocations[id] = []
+        do {
+            var data = try store.read()
+            for _ in 0 ..< 3 {
+                var apps = try TrackedApps(data: data)
+                guard apps.isAllowed[id] == false, let existing = apps.menuItemLocations(for: id) else { return false }
+                if let location, existing.contains(location) { return false }
+                checkedLocations[id] = existing.compactMap(\.binaryPath)
+                guard let location, apps.append(location, for: id) else { return false }
+                // The preferences write replaces the whole list. Start over if anything changed since the read.
+                let edited = try apps.data()
+                let fresh = try store.read()
+                if fresh == data {
+                    try store.write(edited)
+                    log.notice("Appended menu item location for \(app, privacy: .public)")
+                    return true
+                }
+                data = fresh
+            }
+        } catch {
+            let failure = error.localizedDescription
+            log
+                .error(
+                    "Couldn't repair the menu item location for \(app, privacy: .public): \(failure, privacy: .public)",
+                )
+        }
+        return false
     }
 
     static func name(_ bundleID: String) -> String {

@@ -4,6 +4,48 @@ import Testing
 
 struct TrackedAppsTests {
     @Test
+    func `appends one location and preserves unknown and existing entries`() throws {
+        let key = MenuItemLocation.bundle(timer)
+        let old = MenuItemLocation.binary(URL(filePath: "/old copy/Tool"))
+        let unknown = ["future": ["instance": 42]]
+        let record: [String: Any] = [
+            "isAllowed": false, "location": key.record, "menuItemLocations": [old.record, unknown], "extra": 12,
+        ]
+        var apps = try TrackedApps(data: binary([key.record, record]))
+        #expect(apps.menuItemLocations(for: timer) == [old])
+        let appended = apps.append(key, for: timer)
+        let again = apps.append(key, for: timer)
+        let duplicatePath = apps.append(old, for: timer)
+        #expect(appended && !again && !duplicatePath)
+        var expected = record
+        expected["menuItemLocations"] = [old.record, unknown, key.record]
+        #expect(try text(apps.data()) == text(binary([key.record, expected])))
+    }
+
+    @Test(arguments: [true, false])
+    func `adds a missing list only when the switch is off`(allowed: Bool) throws {
+        let key = MenuItemLocation.bundle(timer)
+        var apps = try TrackedApps(data: binary([key.record, ["isAllowed": allowed]]))
+        let appended = apps.append(key, for: timer)
+        #expect(appended == !allowed)
+        #expect(apps.menuItemLocations(for: timer) == (allowed ? [] : [key]))
+    }
+
+    @Test
+    func `uses the bundle outside home and the executable for home apps and helpers`() {
+        let home = URL(filePath: "/Users/test")
+        let main = URL(filePath: "/Applications/Test.app/Contents/MacOS/Test")
+        let helper = URL(filePath: "/Applications/Test.app/Contents/Helpers/Test Helper")
+        let homeApp = URL(filePath: "/Users/test/Downloads/Test.app/Contents/MacOS/Test")
+        #expect(MenuItemLocation.live(bundleID: timer, executable: main, bundleExecutable: main, home: home)
+            == .bundle(timer))
+        #expect(MenuItemLocation.live(bundleID: timer, executable: homeApp, bundleExecutable: homeApp, home: home)
+            == .binary(homeApp))
+        #expect(MenuItemLocation.live(bundleID: timer, executable: helper, bundleExecutable: main, home: home)
+            == .binary(helper))
+    }
+
+    @Test
     func `reads each app's switch, and skips what it doesn't know`() throws {
         #expect(try TrackedApps(data: fixture(timer: false)).isAllowed == [caffeine: true, timer: false])
     }

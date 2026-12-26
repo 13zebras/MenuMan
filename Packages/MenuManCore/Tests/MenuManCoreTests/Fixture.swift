@@ -154,10 +154,12 @@ final class FakeSource: AppSource {
 }
 
 @MainActor
-final class FakeIcons: IconCheck {
+final class FakeIcons: IconLocationCheck {
     /// One answer per check, by bundle ID. The last one stays.
     var answers: [[String: Bool]]
     private(set) var checks = 0
+    var locationResult: IconLocationResult = .unresolved
+    private(set) var locationChecks = 0
     /// Runs after each check, as the time that it takes.
     var afterCheck: () -> Void = {}
     /// While true, each check waits for `resume()` before it answers what it read at its start.
@@ -179,6 +181,11 @@ final class FakeIcons: IconCheck {
     func resume() {
         held?.resume()
         held = nil
+    }
+
+    func locationOfShownIcon(of _: String) async -> IconLocationResult {
+        locationChecks += 1
+        return locationResult
     }
 }
 

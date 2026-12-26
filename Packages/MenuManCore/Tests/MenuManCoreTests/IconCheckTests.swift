@@ -220,3 +220,130 @@ final class IconCheckTests {
         #expect(switches.hasNoSwitch("com.example.new"))
     }
 }
+
+extension IconCheckTests {
+    @Test(arguments: [MenuItemLocation.bundle(timer), .binary(URL(filePath: "/home/example/Helper"))])
+    func `repairs a managed icon once after its deadline, checks again, and keeps the repair when quitting`(
+        location: MenuItemLocation,
+    ) async throws {
+        let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [timer: false])
+        icons.locationResult = .located(location)
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        #expect(store.writes == 1)
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(icons.checks == 5)
+        #expect(store.writes == 2)
+        #expect(switches.problem == nil)
+        #expect(switches.toTurnOn == [timer])
+        let repaired = try TrackedApps(data: store.data).menuItemLocations(for: timer)
+        #expect(repaired?.count == 2)
+        #expect(repaired?.last == location)
+        #expect(switches.restore())
+        #expect(try TrackedApps(data: store.data).isAllowed[timer] == true)
+        #expect(try TrackedApps(data: store.data).menuItemLocations(for: timer) == repaired)
+    }
+
+    @Test(arguments: [MenuBarSwitches.Group.hidden, .alwaysHidden], [true, false])
+    func `moving an already off app queues repair`(group: MenuBarSwitches.Group, readable: Bool) async throws {
+        store.data = fixture(timer: false)
+        let icons = FakeIcons([timer: true])
+        icons.locationResult = .located(.bundle(timer))
+        let switches = launch(icons)
+        await switches.iconCheck?.value
+        #expect(switches.problem == .notApplied([MenuBarSwitches.name(timer)]))
+        #expect(icons.locationChecks == 0)
+        #expect(store.writes == 0)
+
+        let afterRepair: [String: Bool] = readable ? [timer: false] : [:]
+        icons.answers = [[timer: true], [timer: true], [timer: true], [timer: true], afterRepair]
+        switches.move(timer, to: group)
+        await switches.iconCheck?.value
+        let warning: SwitchProblem? = readable ? nil : .notVerified([MenuBarSwitches.name(timer)])
+        #expect(switches.problem == warning)
+        #expect(icons.locationChecks == 1)
+        #expect(store.writes == 1)
+        #expect(switches.toTurnOn.isEmpty)
+        #expect(try TrackedApps(data: store.data).menuItemLocations(for: timer)?.last == .bundle(timer))
+    }
+
+    @Test
+    func `an icon that leaves during the owner lookup clears its warning`() async {
+        store.data = fixture(timer: false)
+        let icons = FakeIcons([timer: true])
+        let switches = launch(icons)
+        await switches.iconCheck?.value
+        #expect(switches.problem == .notApplied([MenuBarSwitches.name(timer)]))
+
+        icons.locationResult = .absent
+        switches.move(timer, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(switches.problem == nil)
+        #expect(store.writes == 0)
+    }
+
+    @Test(arguments: [true, false])
+    func `names the recorded path if the repair fails or the live owner is ambiguous`(foundOwner: Bool) async {
+        let icons = FakeIcons([timer: true])
+        if foundOwner { icons.locationResult = .located(.bundle(timer)) }
+        let switches = launch(icons)
+        switches.move(timer, to: .alwaysHidden)
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(store.writes == (foundOwner ? 2 : 1))
+        let path = "/Users/test/build/Debug/DEV Timer.app/Contents/MacOS/DEV Timer"
+        let warning = SwitchProblem.notApplied([MenuBarSwitches.name(timer)], recordedPaths: [path])
+        #expect(switches.problem == warning)
+        #expect(switches.problem?.localizedDescription.contains("macOS recorded the executable path \(path).") == true)
+        switches.retry()
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(store.writes == (foundOwner ? 2 : 1))
+        #expect(switches.problem == warning)
+    }
+
+    @Test
+    func `unreadable icons after a repair retain the verification warning`() async {
+        let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [:])
+        icons.locationResult = .located(.bundle(timer))
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(store.writes == 2)
+        #expect(switches.problem == .notVerified([MenuBarSwitches.name(timer)]))
+    }
+
+    @Test
+    func `a repair preserves a switch changed outside MenuMan during its read`() async throws {
+        let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [timer: false])
+        icons.locationResult = .located(.bundle(timer))
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        var concurrent = try TrackedApps(data: store.data)
+        concurrent.setAllowed(false, for: caffeine)
+        let change = try concurrent.data()
+        store.afterRead = { [store] in
+            store.data = change
+            return false
+        }
+        await switches.iconCheck?.value
+        let repaired = try TrackedApps(data: store.data)
+        #expect(store.writes == 2)
+        #expect(repaired.isAllowed[caffeine] == false)
+        #expect(repaired.menuItemLocations(for: timer)?.last == .bundle(timer))
+    }
+
+    @Test
+    func `a matching binary entry needs no repair even if the icon stays`() async throws {
+        let icons = FakeIcons([timer: true])
+        let location = try #require(TrackedApps(data: store.data).menuItemLocations(for: timer)?.first)
+        icons.locationResult = .located(location)
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(store.writes == 1)
+        #expect(switches.problem == .notApplied([MenuBarSwitches.name(timer)]))
+    }
+}
