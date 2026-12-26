@@ -55,7 +55,7 @@ public protocol IconCheck {
     func iconsShown(of bundleIDs: Set<String>) async -> [String: Bool]
 }
 
-public final class WorkspaceApps: AppSource, IconCheck {
+public final class WorkspaceApps: AppSource, IconLocationCheck {
     /// The user data of the clicks that open a picked icon. Any number that other apps don't use.
     public nonisolated static let clickMark: Int64 = 0x4D_656E_754D_616E
 
@@ -122,7 +122,7 @@ public final class WorkspaceApps: AppSource, IconCheck {
     }
 
     /// Whether any of the process's icons is in the menu bar. Nil if a read failed.
-    private nonisolated static func showsIcon(_ pid: pid_t) -> Bool? {
+    nonisolated static func showsIcon(_ pid: pid_t) -> Bool? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1)
         var bar: CFTypeRef?

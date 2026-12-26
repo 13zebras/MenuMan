@@ -33,7 +33,11 @@ public final class MenuBarSwitches {
 
     /// A background refresh can fix the switches without retrying a toggle that rolled back.
     public var problem: SwitchProblem? {
-        switchProblem ?? (!iconsStayed.isEmpty ? .notApplied(iconsStayed.sorted().map(Self.name))
+        let paths = Set(iconsStayed.flatMap { checkedLocations[$0] ?? [] }).sorted()
+        return switchProblem ?? (!iconsStayed.isEmpty ? .notApplied(
+            iconsStayed.sorted().map(Self.name),
+            stalePaths: paths,
+        )
             : !iconsUnknown.isEmpty ? .notVerified(iconsUnknown.sorted().map(Self.name)) : nil)
     }
 
@@ -44,10 +48,18 @@ public final class MenuBarSwitches {
     var iconsStayed: Set<String> = []
     /// The apps whose icon Accessibility couldn't read by the deadline, after their switch went off.
     var iconsUnknown: Set<String> = []
+    /// The paths implicated in a failed hide, once the app's locations have been checked for this switch-off.
+    var checkedLocations: [String: [String]] = [:]
     /// The apps whose switch was off at the last read. An icon is checked when its switch goes off.
     @ObservationIgnored var knownOff: Set<String> = []
     /// The icons still to leave the menu bar, each by when. A new turn replaces a check, whose read is then too old.
-    @ObservationIgnored var toLeave: [String: (deadline: ContinuousClock.Instant, turn: Int)] = [:]
+    @ObservationIgnored var toLeave: [String: PendingIconCheck] = [:]
+    struct PendingIconCheck {
+        let deadline: ContinuousClock.Instant
+        let turn: Int
+        let repaired: Bool
+    }
+
     @ObservationIgnored var iconTurn = 0
     @ObservationIgnored var iconCheck: Task<Void, Never>?
     /// How often the icons are read, and how long one may take to leave.
@@ -253,6 +265,7 @@ extension MenuBarSwitches {
         isShowingEverything = false
         matches.removeAll()
         picked = nil
+        iconCheck?.cancel()
         // Otherwise the change made here would hide the apps again.
         store.stopWatching()
         modules?.stopWatching()

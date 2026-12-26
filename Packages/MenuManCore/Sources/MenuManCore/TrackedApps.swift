@@ -37,6 +37,35 @@ struct TrackedApps {
         }
     }
 
+    func menuItemLocations(for bundleID: String) -> [MenuItemLocation]? {
+        guard let index = locationRecord(for: bundleID),
+              let locations = locations(at: index) else { return nil }
+        return locations.compactMap(MenuItemLocation.init)
+    }
+
+    /// Adds a location to a switch-off. Existing entries, including ones macOS may add in the future, stay as they are.
+    mutating func append(_ location: MenuItemLocation, for bundleID: String) -> Bool {
+        guard let index = locationRecord(for: bundleID), isAllowed(at: index) == false,
+              var value = records[index + 1] as? [String: Any], var locations = locations(at: index),
+              !locations.compactMap(MenuItemLocation.init).contains(location) else { return false }
+        locations.append(location.record)
+        value["menuItemLocations"] = locations
+        records[index + 1] = value
+        return true
+    }
+
+    private func locationRecord(for bundleID: String) -> Int? {
+        let indices = stride(from: 0, to: records.count, by: 2).filter { self.bundleID(at: $0) == bundleID }
+        guard indices.count == 1, let index = indices.first, isAllowed(at: index) != nil else { return nil }
+        return index
+    }
+
+    private func locations(at index: Int) -> [Any]? {
+        let value = (records[index + 1] as? [String: Any])?["menuItemLocations"]
+        guard let value else { return [] }
+        return value as? [Any]
+    }
+
     /// Adds a record with the switch on, as macOS makes one for an app. Only for Apple's own apps, which get none.
     /// - Returns: False if the app has a record already, also one whose switch MenuMan can't read.
     mutating func add(_ bundleID: String) -> Bool {

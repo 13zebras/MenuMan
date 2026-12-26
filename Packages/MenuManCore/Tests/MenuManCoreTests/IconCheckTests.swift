@@ -220,3 +220,90 @@ final class IconCheckTests {
         #expect(switches.hasNoSwitch("com.example.new"))
     }
 }
+
+extension IconCheckTests {
+    @Test
+    func `repairs a managed icon once after its deadline, checks again, and keeps the repair when quitting`(
+    ) async throws {
+        let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [timer: false])
+        icons.location = .bundle(timer)
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        #expect(store.writes == 1)
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(icons.checks == 5)
+        #expect(store.writes == 2)
+        #expect(switches.problem == nil)
+        #expect(switches.toTurnOn == [timer])
+        let repaired = try TrackedApps(data: store.data).menuItemLocations(for: timer)
+        #expect(repaired?.count == 2)
+        #expect(repaired?.last == .bundle(timer))
+        #expect(switches.restore())
+        #expect(try TrackedApps(data: store.data).isAllowed[timer] == true)
+        #expect(try TrackedApps(data: store.data).menuItemLocations(for: timer) == repaired)
+    }
+
+    @Test(arguments: [true, false])
+    func `names the recorded path if the repair fails or the live owner is ambiguous`(foundOwner: Bool) async {
+        let icons = FakeIcons([timer: true])
+        if foundOwner { icons.location = .bundle(timer) }
+        let switches = launch(icons)
+        switches.move(timer, to: .alwaysHidden)
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(store.writes == (foundOwner ? 2 : 1))
+        let path = "/Users/test/build/Debug/DEV Timer.app/Contents/MacOS/DEV Timer"
+        let warning = SwitchProblem.notApplied([MenuBarSwitches.name(timer)], stalePaths: [path])
+        #expect(switches.problem == warning)
+        #expect(switches.problem?.localizedDescription.contains(path) == true)
+        switches.retry()
+        await switches.iconCheck?.value
+        #expect(icons.locationChecks == 1)
+        #expect(store.writes == (foundOwner ? 2 : 1))
+        #expect(switches.problem == warning)
+    }
+
+    @Test
+    func `unreadable icons after a repair retain the verification warning`() async {
+        let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [:])
+        icons.location = .bundle(timer)
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(store.writes == 2)
+        #expect(switches.problem == .notVerified([MenuBarSwitches.name(timer)]))
+    }
+
+    @Test
+    func `a repair preserves a switch changed outside MenuMan during its read`() async throws {
+        let icons = FakeIcons([timer: true], [timer: true], [timer: true], [timer: true], [timer: false])
+        icons.location = .bundle(timer)
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        var concurrent = try TrackedApps(data: store.data)
+        concurrent.setAllowed(false, for: caffeine)
+        let change = try concurrent.data()
+        store.afterRead = { [store] in
+            store.data = change
+            return false
+        }
+        await switches.iconCheck?.value
+        let repaired = try TrackedApps(data: store.data)
+        #expect(store.writes == 2)
+        #expect(repaired.isAllowed[caffeine] == false)
+        #expect(repaired.menuItemLocations(for: timer)?.last == .bundle(timer))
+    }
+
+    @Test
+    func `a matching binary entry needs no repair even if the icon stays`() async throws {
+        let icons = FakeIcons([timer: true])
+        icons.location = try TrackedApps(data: store.data).menuItemLocations(for: timer)?.first
+        #expect(icons.location != nil)
+        let switches = launch(icons)
+        switches.move(timer, to: .hidden)
+        await switches.iconCheck?.value
+        #expect(store.writes == 1)
+        #expect(switches.problem == .notApplied([MenuBarSwitches.name(timer)]))
+    }
+}
